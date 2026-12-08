@@ -1,0 +1,108 @@
+{
+  "documents": [
+    {
+      "id": "agents",
+      "filename": "AGENTS.md",
+      "title": "AGENTS.md（運用ルール）",
+      "version": "1",
+      "sha256": "e0b3c8714722f5dcfdf9114aa00006c430a8fa23881e77c14392c50aa82fd4af",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/AGENTS.md"
+    },
+    {
+      "id": "foundations",
+      "filename": "foundations-2.00.md",
+      "title": "foundations-2.00.md（根幹の詳細）",
+      "version": "2.00",
+      "sha256": "9bd3766316aa0988c935598d43273c5181b451124028ab1968ff44550073e29c",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/foundations-2.00.md"
+    },
+    {
+      "id": "wording",
+      "filename": "wording-1.00.md",
+      "title": "wording-1.00.md（言葉遣い）",
+      "version": "1.00",
+      "sha256": "9363acb8b63e98cc5a7ee822644d0d3a82fb6bce7b3fb8e931e2fc50feb8b647",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/wording-1.00.md"
+    },
+    {
+      "id": "scheduling",
+      "filename": "scheduling-1.00.md",
+      "title": "scheduling-1.00.md（予定登録）",
+      "version": "1.00",
+      "sha256": "25ec872cc00d16db6b05344a51dbf44d085749d9d17d1f1402ba89a29cb5afd6",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/scheduling-1.00.md"
+    },
+    {
+      "id": "image-creation",
+      "filename": "image-creation-1.00.md",
+      "title": "image-creation-1.00.md（画像作成）",
+      "version": "1.00",
+      "sha256": "9f387187fcb2333a299497a716c535218ca60652524f8a60dfcac0bc07610cab",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/image-creation-1.00.md"
+    },
+    {
+      "id": "papers",
+      "filename": "papers-1.00.md",
+      "title": "papers-1.00.md（論文と研究機関レポートの保存）",
+      "version": "1.00",
+      "sha256": "39a4db7e86192fc32f9e979fc95c6365a4cd5750a21cd28472828cab89f11c5a",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/papers-1.00.md"
+    },
+    {
+      "id": "learning-threads",
+      "filename": "learning-threads-1.00.md",
+      "title": "learning-threads-1.00.md（学習スレッドの保存）",
+      "version": "1.00",
+      "sha256": "5a44123cfbb74412753453b72bfc2d809633afd63cdcc144697f27633c80b82c",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/learning-threads-1.00.md"
+    },
+    {
+      "id": "confirmation-review",
+      "filename": "confirmation-review-1.00.md",
+      "title": "confirmation-review-1.00.md（確認事項の棚卸しと決定）",
+      "version": "1.00",
+      "sha256": "8a6cfc1628e9b2f81a17a02409778c8c814afe7ff5d6dffdcd04e0d7926f1903",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/confirmation-review-1.00.md"
+    },
+    {
+      "id": "procedures",
+      "filename": "procedures-2.00.md",
+      "title": "procedures-2.00.md（手順）",
+      "version": "2.00",
+      "sha256": "ed9ab5937ddfd6308ec6c3ffa34921616a99a23df06d76980f0b8c6891648c2a",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/procedures-2.00.md"
+    },
+    {
+      "id": "kanban",
+      "filename": "kanban-1.00.md",
+      "title": "kanban-1.00.md（状態カンバンの使い方）",
+      "version": "1.00",
+      "sha256": "f45f7a23533cd6c4a6a0e241ac5ece675ea72970fd002d4dcd50bedf27901342",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/kanban-1.00.md"
+    },
+    {
+      "id": "reply-check-patterns",
+      "filename": "reply-check-patterns.md",
+      "title": "reply-check-patterns.md（返信文の点検パターン）",
+      "version": "1",
+      "sha256": "1c8a84dc03608e8c1c303bf1af9f574323acae554a9dd02a615722ee4ef53306",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/reply-check-patterns.md"
+    },
+    {
+      "id": "contact-folder-rules",
+      "filename": "運用ルール-メインが統合と整理を担当-5.00.md",
+      "title": "運用ルール-メインが統合と整理を担当-5.00.md（連絡フォルダ運用ルール）",
+      "version": "5.00",
+      "sha256": "d0555c487befa35b00049bbc77562693a441037baf6578f44af61457123d4ac6",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/%E9%81%8B%E7%94%A8%E3%83%AB%E3%83%BC%E3%83%AB-%E3%83%A1%E3%82%A4%E3%83%B3%E3%81%8C%E7%B5%B1%E5%90%88%E3%81%A8%E6%95%B4%E7%90%86%E3%82%92%E6%8B%85%E5%BD%93-5.00.md"
+    },
+    {
+      "id": "pc-operation-procedures",
+      "filename": "PC操作の手順-2.00.md",
+      "title": "PC操作の手順-2.00.md（PC操作マニュアル）",
+      "version": "2.00",
+      "sha256": "3805ca58b7da14ca28004c3fb0f7cb3fd242f13634ae86bdc73549f0e4a03835",
+      "raw_url": "https://raw.githubusercontent.com/izumi-fumiko/shared-docs-public/main/docs/PC%E6%93%8D%E4%BD%9C%E3%81%AE%E6%89%8B%E9%A0%86-2.00.md"
+    }
+  ]
+}
