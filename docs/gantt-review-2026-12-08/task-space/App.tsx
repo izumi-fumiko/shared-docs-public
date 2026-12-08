@@ -4324,6 +4324,8 @@ function ConvertIdeaModal({
   const [owner, setOwner] = useState<Owner>(idea.owner);
   const [startDate, setStartDate] = useState(fmtD(todayT()));
   const [deadline, setDeadline] = useState(fmtD(todayT() + 60 * DAY));
+  const [noDeadline, setNoDeadline] = useState(false);
+  const [deadlineError, setDeadlineError] = useState("");
   const [venue, setVenue] = useState("");
   const [template, setTemplate] = useState<TemplateKey>(
     defaultKind === "manga" ? "manga" : defaultKind === "novel" ? "novel" : "none",
@@ -4339,12 +4341,17 @@ function ConvertIdeaModal({
         kind,
         owner,
         startDate,
-        deadline: deadline >= startDate ? deadline : startDate,
+        deadline: noDeadline
+          ? null
+          : deadline >= startDate
+            ? deadline
+            : startDate,
         venue: venue.trim(),
         note: note.trim(),
-        phases: assignDates
-          ? splitRange(startDate, deadline, TEMPLATES[template].phases, owner)
-          : namesOnly(TEMPLATES[template].phases, owner),
+        phases:
+          assignDates && !noDeadline
+            ? splitRange(startDate, deadline, TEMPLATES[template].phases, owner)
+            : namesOnly(TEMPLATES[template].phases, owner),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["state"] });
@@ -4363,6 +4370,11 @@ function ConvertIdeaModal({
             return;
           }
           setTitleError("");
+          if (!noDeadline && !deadline) {
+            setDeadlineError("締切を入力してください");
+            return;
+          }
+          setDeadlineError("");
           convert.mutate();
         }}
         className="space-y-4"
@@ -4431,12 +4443,36 @@ function ConvertIdeaModal({
               aria-label="締切"
               type="date"
               className={`${inputCls} num`}
-              value={deadline}
-              onChange={(e) => setDeadline(e.target.value)}
-              required
+              value={noDeadline ? "" : deadline}
+              onChange={(e) => {
+                setDeadline(e.target.value);
+                if (e.target.value) setDeadlineError("");
+              }}
+              disabled={noDeadline}
+              required={!noDeadline}
             />
           </Field>
         </div>
+        <label className="flex items-center gap-2 text-sm text-[var(--text)]">
+          <input
+            type="checkbox"
+            aria-label="締切なし"
+            checked={noDeadline}
+            onChange={(e) => {
+              const v = e.target.checked;
+              setNoDeadline(v);
+              if (v) {
+                setDeadline("");
+                setDeadlineError("");
+              }
+            }}
+            className="h-4 w-4"
+          />
+          締切なし
+        </label>
+        {deadlineError && (
+          <p className="text-sm text-[var(--danger)]">{deadlineError}</p>
+        )}
         <Field label="応募先（任意）">
           <input
             aria-label="応募先"

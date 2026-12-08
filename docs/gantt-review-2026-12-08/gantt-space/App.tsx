@@ -3416,6 +3416,8 @@ function ConvertIdeaModal({
   const [owner, setOwner] = useState<Owner>(idea.owner);
   const [startDate, setStartDate] = useState(fmtD(todayT()));
   const [deadline, setDeadline] = useState(fmtD(todayT() + 60 * DAY));
+  const [noDeadline, setNoDeadline] = useState(false);
+  const [deadlineError, setDeadlineError] = useState("");
   const [venue, setVenue] = useState("");
   const [template, setTemplate] = useState<TemplateKey>(
     defaultKind === "manga" ? "manga" : defaultKind === "novel" ? "novel" : "none",
@@ -3431,12 +3433,19 @@ function ConvertIdeaModal({
         kind,
         owner,
         startDate,
-        deadline: deadline >= startDate ? deadline : startDate,
+        deadline: noDeadline
+          ? null
+          : deadline >= startDate
+            ? deadline
+            : startDate,
         venue: venue.trim(),
         note: note.trim(),
-        phases: assignDates
-          ? splitRange(startDate, deadline, TEMPLATES[template].phases, owner)
-          : namesOnly(TEMPLATES[template].phases, owner),
+        // No deadline: phase templates are created without dates — the
+        // deadline is never used to assign phase dates.
+        phases:
+          !noDeadline && assignDates
+            ? splitRange(startDate, deadline, TEMPLATES[template].phases, owner)
+            : namesOnly(TEMPLATES[template].phases, owner),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["state"] });
@@ -3455,6 +3464,11 @@ function ConvertIdeaModal({
             return;
           }
           setTitleError("");
+          if (!noDeadline && !deadline) {
+            setDeadlineError("締切を入力してください");
+            return;
+          }
+          setDeadlineError("");
           convert.mutate();
         }}
         className="space-y-4"
@@ -3523,12 +3537,36 @@ function ConvertIdeaModal({
               aria-label="締切"
               type="date"
               className={`${inputCls} num`}
-              value={deadline}
-              onChange={(e) => setDeadline(e.target.value)}
-              required
+              value={noDeadline ? "" : deadline}
+              onChange={(e) => {
+                setDeadline(e.target.value);
+                if (e.target.value) setDeadlineError("");
+              }}
+              required={!noDeadline}
+              disabled={noDeadline}
             />
           </Field>
         </div>
+        <label className="flex items-center gap-2 text-sm text-[var(--text)]">
+          <input
+            type="checkbox"
+            aria-label="締切なし"
+            checked={noDeadline}
+            onChange={(e) => {
+              setNoDeadline(e.target.checked);
+              // Toggling never leaves a stale date behind: checking
+              // clears the field, unchecking leaves it empty so a
+              // date must be entered before saving.
+              if (e.target.checked) setDeadline("");
+              setDeadlineError("");
+            }}
+            className="h-4 w-4"
+          />
+          締切なし
+        </label>
+        {deadlineError && (
+          <p className="text-sm text-[var(--danger)]">{deadlineError}</p>
+        )}
         <Field label="応募先（任意）">
           <input
             aria-label="応募先"
@@ -3557,8 +3595,9 @@ function ConvertIdeaModal({
             <input
               type="checkbox"
               aria-label="工程に日付も割り当てる"
-              checked={assignDates}
+              checked={!noDeadline && assignDates}
               onChange={(e) => setAssignDates(e.target.checked)}
+              disabled={noDeadline}
               className="h-4 w-4"
             />
             工程に日付も割り当てる

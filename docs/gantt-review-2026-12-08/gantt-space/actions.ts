@@ -1815,7 +1815,7 @@ export const Actions = {
       kind: kindEnum,
       owner: ownerEnum,
       startDate: dateStr,
-      deadline: dateStr,
+      deadline: optDateStr,
       venue: z.string().default(""),
       note: z.string().default(""),
       phases: z.array(phaseInput).default([]),
