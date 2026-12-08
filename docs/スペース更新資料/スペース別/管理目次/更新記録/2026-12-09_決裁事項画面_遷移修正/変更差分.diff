@@ -1,0 +1,239 @@
+--- 変更前/client/src/App.tsx
++++ 変更後/client/src/App.tsx
+@@ -6,7 +6,8 @@
+ //   #/category/<key>          大分類のページ（その分類の既定の画面）
+ //   #/category/<key>/<sub>    大分類の中で切り替えた画面
+ //                             （作業: list/task/gantt、生活: today/reading/
+-//                              shopping/stores、記録: list/memo）
++//                              shopping/stores、記録: list/memo、
++//                              決裁: swipe/button/past でタブを指定）
+ //   #/search?q=<語>           検索結果
+ //   #/item/<id>               項目の画面
+ // 戻る操作と再読み込みで同じ場所に戻れる。
+@@ -171,6 +172,9 @@
+ // 決裁の操作を出せる状態。決済済み・完了の項目には操作を出さない。
+ const DECISION_OPEN_STATES = ["承認待ち", "選択待ち", "質問中"];
+ 
++// 決裁事項のタブ。URL ハッシュの末尾（#/category/決裁事項/<tab>）でも指定する。
++type DecisionTab = "swipe" | "button" | "past";
++
+ type SortKey = "registered" | "deadline" | "updated" | "completed";
+ 
+ const SORT_LABELS: Record<SortKey, string> = {
+@@ -396,21 +400,37 @@
+   value: number;
+   href?: string;
+ }) {
+-  const inner = (
++  const inner = (muted: boolean) => (
+     <>
+       <span className="block text-sm text-[var(--dim)]">{label}</span>
+-      <span className="mt-1 block text-4xl font-bold tabular-nums sm:text-5xl">
++      <span
++        className={`mt-1 block text-4xl font-bold tabular-nums sm:text-5xl${
++          muted ? " text-[var(--dim)]" : ""
++        }`}
++      >
+         {value}
+       </span>
+     </>
+   );
+-  const cls = "block rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3";
+-  return href ? (
+-    <a href={href} className={cls}>
+-      {inner}
+-    </a>
+-  ) : (
+-    <div className={cls}>{inner}</div>
++  if (href) {
++    return (
++      <a
++        href={href}
++        className="block rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3"
++      >
++        {inner(false)}
++      </a>
++    );
++  }
++  // リンクでない件数は、押せないことが見た目で分かるように、破線の枠と
++  // 薄い数字でリンクのカードと区別する。
++  return (
++    <div
++      aria-disabled="true"
++      className="block rounded-lg border border-dashed border-[var(--border)] bg-[var(--bg)] px-3 py-3"
++    >
++      {inner(true)}
++    </div>
+   );
+ }
+ 
+@@ -683,6 +703,9 @@
+ 
+ function HomeView({ home }: { home: HomeResponse }) {
+   const data = home.data;
++  const decisionKey = data ? findCategory(data, "決裁事項")?.key : undefined;
++  const decisionHref = (tab: "swipe" | "button" | "past") =>
++    decisionKey ? categoryHref(decisionKey, tab) : undefined;
+   return (
+     <div>
+       <DataStatus home={home} />
+@@ -701,18 +724,29 @@
+               <BigCount
+                 label="承認待ち"
+                 value={data.decision.approval}
+-                href={(() => {
+-                  const c = findCategory(data, "決裁事項");
+-                  return c ? categoryHref(c.key) : undefined;
+-                })()}
++                href={decisionHref("swipe")}
++              />
++              <BigCount
++                label="選択待ち"
++                value={data.decision.choice}
++                href={decisionHref("button")}
++              />
++              <BigCount
++                label="質問中"
++                value={data.decision.question}
++                href={decisionHref("button")}
+               />
+-              <BigCount label="選択待ち" value={data.decision.choice} />
+-              <BigCount label="質問中" value={data.decision.question} />
+               <BigCount label="進行中" value={data.decision.doing} />
+               <BigCount label="待ち" value={data.decision.waiting} />
+             </div>
+             <p className="mt-2 text-sm text-[var(--dim)]">
+-              決着済み：{data.decision.settled}件
++              {decisionHref("past") ? (
++                <a href={decisionHref("past")} className="underline">
++                  決着済み：{data.decision.settled}件
++                </a>
++              ) : (
++                <>決着済み：{data.decision.settled}件</>
++              )}
+             </p>
+           </section>
+ 
+@@ -1039,7 +1073,9 @@
+     );
+   }
+   if (cat.label === "決裁事項") {
+-    return <DecisionView home={home} itemsData={itemsData} />;
++    const urlTab: DecisionTab | undefined =
++      sub === "swipe" || sub === "button" || sub === "past" ? sub : undefined;
++    return <DecisionView home={home} itemsData={itemsData} urlTab={urlTab} />;
+   }
+   if (cat.label === "進行中の作業") {
+     const active = WORK_SUBS.some((s) => s.id === sub) ? (sub as string) : "list";
+@@ -1774,17 +1810,34 @@
+ function DecisionView({
+   home,
+   itemsData,
++  urlTab,
+ }: {
+   home: HomeResponse;
+   itemsData: ItemsResponse | undefined;
++  urlTab?: DecisionTab;
+ }) {
+-  const [tabChoice, setTabChoice] = useState<"swipe" | "button" | "past" | null>(
+-    null,
+-  );
++  const [tabChoice, setTabChoice] = useState<DecisionTab | null>(null);
+   const [sort, setSort] = useState<SortKey>("registered");
+   const data = home.data;
+   const cat = data ? findCategory(data, "決裁事項") : undefined;
+ 
++  // URL のタブ指定が変わったら画面内の選択は破棄する。指定が無くなった
++  // （戻る操作でタブ無しの URL に戻った等）場合は、従来の初期表示動作
++  // （件数による決定）に戻すため。
++  useEffect(() => {
++    setTabChoice(null);
++  }, [urlTab]);
++
++  // タブを切り替えたら URL も対応する値に更新する。URL が変わると
++  // ハッシュ変更の通知で画面全体が再描画され、urlTab も追随する。
++  const handleTabSelect = (t: DecisionTab) => {
++    setTabChoice(t);
++    const target = categoryHref(cat?.key ?? "決裁事項", t);
++    if (window.location.hash !== target) {
++      window.location.hash = target;
++    }
++  };
++
+   return (
+     <div>
+       <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-[var(--band)] pb-2">
+@@ -1815,8 +1868,9 @@
+       ) : (
+         <DecisionBody
+           itemsData={itemsData}
++          urlTab={urlTab}
+           tabChoice={tabChoice}
+-          setTabChoice={setTabChoice}
++          onTabSelect={handleTabSelect}
+           sort={sort}
+           setSort={setSort}
+         />
+@@ -1827,20 +1881,24 @@
+ 
+ function DecisionBody({
+   itemsData,
++  urlTab,
+   tabChoice,
+-  setTabChoice,
++  onTabSelect,
+   sort,
+   setSort,
+ }: {
+   itemsData: ItemsResponse;
+-  tabChoice: "swipe" | "button" | "past" | null;
+-  setTabChoice: (t: "swipe" | "button" | "past") => void;
++  urlTab?: DecisionTab;
++  tabChoice: DecisionTab | null;
++  onTabSelect: (t: DecisionTab) => void;
+   sort: SortKey;
+   setSort: (s: SortKey) => void;
+ }) {
+   const all = itemsData.items.filter((i) => i.category === "決裁事項");
++  // スワイプは状態が「承認待ち」の項目すべて。中分類では絞り込まない
++  // （トップ画面の「承認待ち」の件数と対象を一致させるため）。
+   const swipeItems = sortItems(
+-    all.filter((i) => i.subcategory === "承認" && i.state === "承認待ち"),
++    all.filter((i) => i.state === "承認待ち"),
+     sort,
+   );
+   const buttonItems = sortItems(
+@@ -1861,13 +1919,16 @@
+   const recommended = all
+     .filter((i) => DECISION_OPEN_STATES.includes(i.state) && i.recommendation !== "")
+     .slice(0, 3);
+-  const tab = tabChoice ?? (swipeItems.length > 0 ? "swipe" : "button");
++  // URL でタブが指定されている場合はそれを優先し、件数で切り替えない。
++  // 指定が無い場合は従来どおり、画面内の選択→スワイプ対象の有無の順。
++  const tab =
++    urlTab ?? tabChoice ?? (swipeItems.length > 0 ? "swipe" : "button");
+ 
+-  const tabButton = (key: "swipe" | "button" | "past", label: string, count: number) => (
++  const tabButton = (key: DecisionTab, label: string, count: number) => (
+     <button
+       type="button"
+       aria-pressed={tab === key}
+-      onClick={() => setTabChoice(key)}
++      onClick={() => onTabSelect(key)}
+       className={`rounded-md px-3 py-1.5 text-sm font-bold ${
+         tab === key
+           ? "bg-[var(--band)] text-[var(--band-text)]"
+@@ -2289,6 +2350,13 @@
+ 
+   useEffect(() => {
+     setDrawerOpen(false);
++    // 画面が切り替わったら前の画面のスクロール位置を引き継がず、
++    // 画面上部から表示する。スクロールはスペースのルート要素
++    // （[data-generated-space-root]、position:fixed で overflow:auto の
++    // コンテナ）側で起きるため、その要素を上部へ戻す。同じ画面内の
++    // タブ切替（ハッシュ末尾の変化）でも同様。念のためウィンドウ側も戻す。
++    document.querySelector("[data-generated-space-root]")?.scrollTo(0, 0);
++    window.scrollTo(0, 0);
+   }, [route]);
+ 
+   useEffect(() => {
