@@ -2,6 +2,20 @@
 
 このフォルダのファイルは、2026-12-08時点の現行ファイルをそのまま写したものである。省略・要約・書き換えはしていない。各ファイルの実際の保存先と、現在稼働している版は次の通りである。
 
+2026-12-08 23:59の泉さんの指示による締切任意化の修正で、タスク・スケジュールスペースとガントスペースの実装ファイルを修正後の版へ更新した（修正の記録は docs/締切任意化の修正記録-2026-12-08.md）。更新したファイルとSHA-256は次の通りである。
+
+- `task-space/schema.ts`：8dd0fc20049de784997de1703522572da422f6ab9cc92aeea7c64acc47affaca
+- `task-space/actions.ts`：e37470376312d105ee991014990ffb55ab619dd49ab5fac3b6e7d878bcc7e530
+- `task-space/App.tsx`：34d8fe2c1cde91f853d516e01e0acc129cdc24a6ae0f3d61772e19c404ae891a
+- `task-space/Widget.tsx`：9ed9b79f9e3f66297216759123b12593c36f33161404313baff499e2386ffce5
+- `task-space/0029_allow_null_project_deadline.sql`（新規）：c288d5619ce15fb283fd9e2c02448c9a8734104c0ee30145d2f26b4cb4af9ba0
+- `gantt-space/schema.ts`：acfccd129653b2212554e7937af8e520bef91c06863997617f8d0d9334d311f6
+- `gantt-space/actions.ts`：f8abfe98d7967195754f7a01849d63d127a008337e5b16df3ebc3a95e915d54b
+- `gantt-space/App.tsx`（新規）：bf2c324a6d66493887195cbfebfd722fb65e96085285718adf039e68ea903486
+- `gantt-space/0012_make_project_deadline_nullable.sql`（新規）：2ba3c3189339090a54eeeb6ae17c70500af4e0322ed6c1ad25f7c5884bca9314
+
+プラグイン（設置版0.6.2）、data.json、写しの作成・検証の処理のファイルは変更していない。
+
 ## プラグイン（ガント共有版）
 
 - `plugin-gantt-shared-prototype/main.js`

@@ -57,7 +57,13 @@ export function Widget() {
   const topRec = home.data.recommendations[0] ?? null;
   const nearestPrize =
     state.data.projects
-      .filter((p) => p.status === "active" && p.parentId == null && p.venue.trim() !== "")
+      .filter(
+        (p): p is typeof p & { deadline: string } =>
+          p.status === "active" &&
+          p.parentId == null &&
+          p.venue.trim() !== "" &&
+          p.deadline != null,
+      )
       .sort((a, b) => (a.deadline < b.deadline ? -1 : a.deadline > b.deadline ? 1 : a.id - b.id))[0] ?? null;
 
   return (

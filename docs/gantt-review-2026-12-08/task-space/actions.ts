@@ -11,7 +11,7 @@ z,
 type ActionsModule,
 type Ctx,
 } from "@hatch/space-sdk";
-import { and, asc, desc, eq, lt, ne } from "drizzle-orm";
+import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
 import * as schema from "./schema";
 
 const ownerEnum = z.enum(["izumi", "oshida", "joint"]);
@@ -33,7 +33,7 @@ const projectOut = z.object({
   kind: kindEnum,
   owner: ownerEnum,
   startDate: z.string(),
-  deadline: z.string(),
+  deadline: z.string().nullable(),
   venue: z.string(),
   status: projectStatusEnum,
   note: z.string(),
@@ -1159,7 +1159,10 @@ export const Actions = {
           db
             .select()
             .from(schema.projects)
-            .orderBy(asc(schema.projects.deadline)),
+            .orderBy(
+              asc(sql`${schema.projects.deadline} is null`),
+              asc(schema.projects.deadline),
+            ),
           db
             .select()
             .from(schema.phases)
@@ -1594,7 +1597,7 @@ export const Actions = {
       kind: kindEnum,
       owner: ownerEnum,
       startDate: dateStr,
-      deadline: dateStr,
+      deadline: optDateStr,
       venue: z.string().default(""),
       note: z.string().default(""),
       parentId: z.number().nullable().default(null),
@@ -1642,7 +1645,7 @@ export const Actions = {
       kind: kindEnum,
       owner: ownerEnum,
       startDate: dateStr,
-      deadline: dateStr,
+      deadline: optDateStr,
       venue: z.string(),
       status: projectStatusEnum.default("active"),
       note: z.string(),
@@ -3216,7 +3219,9 @@ export const Actions = {
           nearByTitle.set(title, { title, deadline, daysLeft });
         }
       };
-      for (const p of projectRows) considerDeadline(p.title, p.deadline);
+      for (const p of projectRows) {
+        if (p.deadline != null) considerDeadline(p.title, p.deadline);
+      }
       for (const r of recRows) {
         if (r.groupName === "deadline" && r.deadline) {
           considerDeadline(r.title, r.deadline);

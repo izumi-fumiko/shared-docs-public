@@ -159,6 +159,18 @@ function fmtJP(s: string): string {
     weekday: "short",
   });
 }
+/** Deadline order （締切順）: dated projects first, earliest first;
+ *  締切なし (deadline null) always last. */
+function cmpDeadline(a: Project, b: Project): number {
+  if (a.deadline == null && b.deadline == null) return a.id - b.id;
+  if (a.deadline == null) return 1;
+  if (b.deadline == null) return -1;
+  return parseD(a.deadline) - parseD(b.deadline) || a.id - b.id;
+}
+/** The 締切 display text of a project: its date, or 締切なし. */
+function deadlineText(p: Project): string {
+  return p.deadline ? `締切 ${fmtJP(p.deadline)}` : "締切なし";
+}
 function fmtNum(n: number): string {
   return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
@@ -220,8 +232,10 @@ function phaseWeight(ph: Phase): number {
 
 interface ProjectStats {
   progress: number;
-  expected: number;
-  daysLeft: number;
+  /** Expected progress from the schedule line; null when 締切なし. */
+  expected: number | null;
+  /** Days to the deadline; null when 締切なし. */
+  daysLeft: number | null;
   current: Phase | null;
   /** Longest overrun among unfinished phases past their end date. */
   overdueDays: number;
@@ -252,15 +266,21 @@ function projectStats(
         )
       : 0;
   const start = parseD(project.startDate);
-  const deadline = parseD(project.deadline);
-  const totalDays = Math.max(1, daysBetween(start, deadline));
+  // 締切なし (deadline null): no deadline-based figures at all —
+  // expected / daysLeft / requiredPace stay null; the phase-date
+  // delay computation below is unaffected.
+  const deadline = project.deadline ? parseD(project.deadline) : null;
+  const totalDays =
+    deadline != null ? Math.max(1, daysBetween(start, deadline)) : 0;
   const expected =
-    today < start
-      ? 0
-      : today > deadline
-        ? 100
-        : Math.round((daysBetween(start, today) / totalDays) * 100);
-  const daysLeft = daysBetween(today, deadline);
+    deadline == null
+      ? null
+      : today < start
+        ? 0
+        : today > deadline
+          ? 100
+          : Math.round((daysBetween(start, today) / totalDays) * 100);
+  const daysLeft = deadline != null ? daysBetween(today, deadline) : null;
   // Current phase is decided by order and dates only: the first unfinished
   // phase whose period includes today, else the first unfinished phase
   // that has started, else the first unfinished phase in order — i.e. the
@@ -295,7 +315,10 @@ function projectStats(
     }
   }
   const requiredPace =
-    remainingAmount != null && remainingAmount > 0 && daysLeft > 0
+    remainingAmount != null &&
+    remainingAmount > 0 &&
+    daysLeft != null &&
+    daysLeft > 0
       ? remainingAmount / daysLeft
       : null;
 
@@ -313,11 +336,10 @@ function projectStats(
   };
 }
 
-/** Sub-projects (小項目) hanging directly under a project. */
+/** Sub-projects (小項目) hanging directly under a project, in
+ *  deadline order with 締切なし last. */
 function childrenOf(projects: Project[], id: number): Project[] {
-  return projects
-    .filter((p) => p.parentId === id)
-    .sort((a, b) => parseD(a.deadline) - parseD(b.deadline) || a.id - b.id);
+  return projects.filter((p) => p.parentId === id).sort(cmpDeadline);
 }
 
 /** Progress shown on a project's bar / header. A project that has
@@ -365,8 +387,9 @@ interface ProjectJudgement {
   /** Sum of idleDays over the used measurements （書かなかった期間）.
    *  Shown separately; never part of the ruler. */
   idleTotal: number;
-  /** Days from today to the project's deadline (negative once past). */
-  daysLeft: number;
+  /** Days from today to the project's deadline (negative once past);
+   *  null when the project is 締切なし. */
+  daysLeft: number | null;
 }
 
 /** The one judgement function, as a single flow that can be followed
@@ -378,6 +401,9 @@ interface ProjectJudgement {
  *    4. a project past its deadline is 締切超過 before any judgement;
  *    5. no measurement at all → 実測なし (no numeric estimate);
  *    6. days left below the ruler → 遅れ注意， otherwise 実測の範囲内.
+ *  A 締切なし project (deadline null) skips steps 4 and 6 entirely:
+ *  it is never 締切超過 / 遅れ注意 / 実測の範囲内 — its judgement is
+ *  none with the label 締切なし and daysLeft null.
  *  Only unfinished projects reach this function; phase delay (遅れ)
  *  is computed separately in projectStats and is not an input here. */
 function judgeProject(
@@ -385,7 +411,9 @@ function judgeProject(
   measurements: Measurement[],
   today: number,
 ): ProjectJudgement {
-  const daysLeft = daysBetween(today, parseD(project.deadline));
+  const daysLeft = project.deadline
+    ? daysBetween(today, parseD(project.deadline))
+    : null;
   const used = measurements
     .filter(
       (m) =>
@@ -408,6 +436,8 @@ function judgeProject(
   }
 
   const base = { used, rulerDays, idleTotal, daysLeft };
+  if (daysLeft == null)
+    return { ...base, level: "none", label: "締切なし" };
   if (daysLeft < 0) return { ...base, level: "over", label: "締切超過" };
   if (rulerDays == null)
     return { ...base, level: "none", label: "実測なし" };
@@ -1118,7 +1148,7 @@ function PhaseModal({
       dateWarnings.push(
         `開始日が作品の開始日（${fmtJP(project.startDate)}）より前です。`,
       );
-    if (endDate > project.deadline)
+    if (project.deadline && endDate > project.deadline)
       dateWarnings.push(
         `終了日が作品の締切（${fmtJP(project.deadline)}）より後です。`,
       );
@@ -1450,7 +1480,9 @@ function ProjectModal({
   );
   const [status, setStatus] = useState<ProjectStatus>(project.status);
   const [startDate, setStartDate] = useState(project.startDate);
-  const [deadline, setDeadline] = useState(project.deadline);
+  const [deadline, setDeadline] = useState(project.deadline ?? "");
+  const [noDeadline, setNoDeadline] = useState(project.deadline == null);
+  const [deadlineError, setDeadlineError] = useState("");
   const [venue, setVenue] = useState(project.venue);
   const [note, setNote] = useState(project.note);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -1465,7 +1497,7 @@ function ProjectModal({
         kind,
         owner,
         startDate,
-        deadline,
+        deadline: noDeadline ? null : deadline,
         venue: venue.trim(),
         status,
         note: note.trim(),
@@ -1494,6 +1526,11 @@ function ProjectModal({
             return;
           }
           setTitleError("");
+          if (!noDeadline && !deadline) {
+            setDeadlineError("締切を入力してください");
+            return;
+          }
+          setDeadlineError("");
           save.mutate();
         }}
         className="space-y-4"
@@ -1568,13 +1605,37 @@ function ProjectModal({
               aria-label="締切"
               type="date"
               className={`${inputCls} num`}
-              value={deadline}
-              onChange={(e) => setDeadline(e.target.value)}
-              required
+              value={noDeadline ? "" : deadline}
+              onChange={(e) => {
+                setDeadline(e.target.value);
+                if (e.target.value) setDeadlineError("");
+              }}
+              disabled={noDeadline}
+              required={!noDeadline}
             />
           </Field>
         </div>
-        {deadline < startDate && (
+        <label className="flex items-center gap-2 text-sm text-[var(--text)]">
+          <input
+            type="checkbox"
+            aria-label="締切なし"
+            checked={noDeadline}
+            onChange={(e) => {
+              const v = e.target.checked;
+              setNoDeadline(v);
+              if (v) {
+                setDeadline("");
+                setDeadlineError("");
+              }
+            }}
+            className="h-4 w-4"
+          />
+          締切なし
+        </label>
+        {deadlineError && (
+          <p className="text-sm text-[var(--danger)]">{deadlineError}</p>
+        )}
+        {!noDeadline && deadline && deadline < startDate && (
           <p className="text-sm text-[var(--warn)]">
             注意: 締切が開始日より前です。
           </p>
@@ -1686,7 +1747,7 @@ function GanttView({
     () =>
       topLevel
         .filter((p) => filter === "all" || p.owner === filter)
-        .sort((a, b) => parseD(a.deadline) - parseD(b.deadline) || a.id - b.id),
+        .sort(cmpDeadline),
     [topLevel, filter],
   );
 
@@ -1821,9 +1882,14 @@ function GanttView({
   ) => {
     const color = OWNER_COLOR[project.owner];
     const left = x(parseD(project.startDate));
+    // 締切なし: the bar runs from the start date only (minimum width);
+    // there is no deadline to measure its length against.
     const width = Math.max(
       10,
-      (daysBetween(parseD(project.startDate), parseD(project.deadline)) + 1) *
+      ((project.deadline
+        ? daysBetween(parseD(project.startDate), parseD(project.deadline))
+        : 0) +
+        1) *
         pxPerDay,
     );
     return (
@@ -1908,7 +1974,7 @@ function GanttView({
         {project.title}
       </span>
       <span className="num mt-0.5 block text-xs text-[var(--dim)]">
-        締切 {fmtJP(project.deadline)}
+        {deadlineText(project)}
       </span>
     </button>
   );
@@ -2183,11 +2249,16 @@ function VerdictView({
     .sort(
       (a, b) =>
         b.stats.overdueDays - a.stats.overdueDays ||
-        a.stats.daysLeft - b.stats.daysLeft,
+        (a.stats.daysLeft ?? Number.POSITIVE_INFINITY) -
+          (b.stats.daysLeft ?? Number.POSITIVE_INFINITY),
     );
   const finished = rows
     .filter((r) => r.project.status !== "active")
-    .sort((a, b) => a.stats.daysLeft - b.stats.daysLeft);
+    .sort(
+      (a, b) =>
+        (a.stats.daysLeft ?? Number.POSITIVE_INFINITY) -
+        (b.stats.daysLeft ?? Number.POSITIVE_INFINITY),
+    );
 
   // Each row carries exactly three things: the title, the time left
   // to the deadline, and a judgement label — 遅れ注意 / 締切超過 as
@@ -2222,7 +2293,9 @@ function VerdictView({
           )}
       </div>
       <div className="num mt-0.5 text-xs text-[var(--dim)]">
-        {fmtDaysLeft(today, parseD(r.project.deadline))}
+        {r.project.deadline
+          ? fmtDaysLeft(today, parseD(r.project.deadline))
+          : "締切なし"}
       </div>
     </div>
   );
@@ -2447,7 +2520,9 @@ function SubProjectForm({
     parent.owner === "joint" ? "izumi" : parent.owner,
   );
   const [startDate, setStartDate] = useState(parent.startDate);
-  const [deadline, setDeadline] = useState(parent.deadline);
+  const [deadline, setDeadline] = useState(parent.deadline ?? "");
+  const [noDeadline, setNoDeadline] = useState(parent.deadline == null);
+  const [deadlineError, setDeadlineError] = useState("");
 
   const create = useMutation({
     mutationFn: async () =>
@@ -2456,7 +2531,11 @@ function SubProjectForm({
         kind: parent.kind,
         owner,
         startDate,
-        deadline: deadline >= startDate ? deadline : startDate,
+        deadline: noDeadline
+          ? null
+          : deadline >= startDate
+            ? deadline
+            : startDate,
         venue: "",
         note: "",
         parentId: parent.id,
@@ -2476,6 +2555,11 @@ function SubProjectForm({
       return;
     }
     setTitleError("");
+    if (!noDeadline && !deadline) {
+      setDeadlineError("締切を入力してください");
+      return;
+    }
+    setDeadlineError("");
     create.mutate();
   };
 
@@ -2528,12 +2612,36 @@ function SubProjectForm({
             aria-label="小項目の締切"
             type="date"
             className={`${inputCls} num`}
-            value={deadline}
-            onChange={(e) => setDeadline(e.target.value)}
-            required
+            value={noDeadline ? "" : deadline}
+            onChange={(e) => {
+              setDeadline(e.target.value);
+              if (e.target.value) setDeadlineError("");
+            }}
+            disabled={noDeadline}
+            required={!noDeadline}
           />
         </Field>
       </div>
+      <label className="flex items-center gap-2 text-sm text-[var(--text)]">
+        <input
+          type="checkbox"
+          aria-label="締切なし"
+          checked={noDeadline}
+          onChange={(e) => {
+            const v = e.target.checked;
+            setNoDeadline(v);
+            if (v) {
+              setDeadline("");
+              setDeadlineError("");
+            }
+          }}
+          className="h-4 w-4"
+        />
+        締切なし
+      </label>
+      {deadlineError && (
+        <p className="text-sm text-[var(--danger)]">{deadlineError}</p>
+      )}
       {saveError && <p className="text-sm text-[var(--danger)]">{saveError}</p>}
       <div className="flex gap-2">
         <button type="submit" className={btnPrimary} disabled={create.isPending}>
@@ -2616,7 +2724,7 @@ function ProjectSection({
             {project.title}
           </span>
           <span className="num mt-0.5 block text-xs text-[var(--dim)]">
-            締切 {fmtJP(project.deadline)}　全体 {progress}%
+            {deadlineText(project)}　全体 {progress}%
             {project.status !== "active"
               ? `　${PROJECT_STATUS_LABEL[project.status]}`
               : ""}
@@ -2879,6 +2987,8 @@ function WorksView({
   const [owner, setOwner] = useState<Owner>("joint");
   const [startDate, setStartDate] = useState(fmtD(todayT()));
   const [deadline, setDeadline] = useState(fmtD(todayT() + 60 * DAY));
+  const [noDeadline, setNoDeadline] = useState(false);
+  const [deadlineError, setDeadlineError] = useState("");
   const [template, setTemplate] = useState<TemplateKey>("manga");
   const [assignDates, setAssignDates] = useState(false);
   const [venue, setVenue] = useState("");
@@ -2891,13 +3001,18 @@ function WorksView({
         kind,
         owner,
         startDate,
-        deadline: deadline >= startDate ? deadline : startDate,
+        deadline: noDeadline
+          ? null
+          : deadline >= startDate
+            ? deadline
+            : startDate,
         venue: venue.trim(),
         note: note.trim(),
         parentId: null,
-        phases: assignDates
-          ? splitRange(startDate, deadline, TEMPLATES[template].phases, owner)
-          : namesOnly(TEMPLATES[template].phases, owner),
+        phases:
+          assignDates && !noDeadline
+            ? splitRange(startDate, deadline, TEMPLATES[template].phases, owner)
+            : namesOnly(TEMPLATES[template].phases, owner),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["state"] });
@@ -2917,6 +3032,11 @@ function WorksView({
       return;
     }
     setTitleError("");
+    if (!noDeadline && !deadline) {
+      setDeadlineError("締切を入力してください");
+      return;
+    }
+    setDeadlineError("");
     create.mutate();
   };
 
@@ -2953,11 +3073,35 @@ function WorksView({
               aria-label="締切"
               type="date"
               className={`${inputCls} num`}
-              value={deadline}
-              onChange={(e) => setDeadline(e.target.value)}
-              required
+              value={noDeadline ? "" : deadline}
+              onChange={(e) => {
+                setDeadline(e.target.value);
+                if (e.target.value) setDeadlineError("");
+              }}
+              disabled={noDeadline}
+              required={!noDeadline}
             />
           </Field>
+          <label className="flex items-center gap-2 text-sm text-[var(--text)]">
+            <input
+              type="checkbox"
+              aria-label="締切なし"
+              checked={noDeadline}
+              onChange={(e) => {
+                const v = e.target.checked;
+                setNoDeadline(v);
+                if (v) {
+                  setDeadline("");
+                  setDeadlineError("");
+                }
+              }}
+              className="h-4 w-4"
+            />
+            締切なし
+          </label>
+          {deadlineError && (
+            <p className="text-sm text-[var(--danger)]">{deadlineError}</p>
+          )}
           <button
             type="button"
             className="flex items-center gap-2 text-sm text-[var(--dim)]"
@@ -3059,7 +3203,7 @@ function WorksView({
               </Field>
             </div>
           )}
-          {deadline < startDate && (
+          {!noDeadline && deadline && deadline < startDate && (
             <p className="text-sm text-[var(--warn)]">
               注意: 締切が開始日より前です。保存時に開始日にそろえます。
             </p>
@@ -7288,16 +7432,10 @@ function HomeView({
   const risky = active
     .map((p) => ({ project: p, reasons: projectRiskReasons(p, phases, measurements, today) }))
     .filter((r) => r.reasons.length > 0)
-    .sort(
-      (a, b) =>
-        parseD(a.project.deadline) - parseD(b.project.deadline) ||
-        a.project.id - b.project.id,
-    );
+    .sort((a, b) => cmpDeadline(a.project, b.project));
   const prize = active
     .filter((p) => p.venue.trim() !== "")
-    .sort(
-      (a, b) => parseD(a.deadline) - parseD(b.deadline) || a.id - b.id,
-    );
+    .sort(cmpDeadline);
   const riskyPrize = risky.filter((r) => r.project.venue.trim() !== "");
   const prizePick = riskyPrize[0] ?? null;
   const nearestPrize = prize[0] ?? null;
@@ -7444,7 +7582,9 @@ function HomeView({
         <span className="text-sm text-[var(--dim)]">{p.venue}</span>
       </span>
       <span className="mt-0.5 block text-sm text-[var(--dim)]">
-        締切 {fmtJP(p.deadline)}（{fmtDaysLeft(today, parseD(p.deadline))}）
+        {p.deadline
+          ? `締切 ${fmtJP(p.deadline)}（${fmtDaysLeft(today, parseD(p.deadline))}）`
+          : "締切なし"}
         ・担当 {OWNER_LABEL[p.owner]}
       </span>
       {reasons.length > 0 && (

@@ -11,7 +11,7 @@ z,
 type ActionsModule,
 type SpaceDb,
 } from "@hatch/space-sdk";
-import { asc, desc, eq, inArray } from "drizzle-orm";
+import { asc, desc, eq, inArray, sql } from "drizzle-orm";
 import * as schema from "./schema";
 
 const ownerEnum = z.enum(["izumi", "oshida", "joint"]);
@@ -33,7 +33,7 @@ const projectOut = z.object({
   kind: kindEnum,
   owner: ownerEnum,
   startDate: z.string(),
-  deadline: z.string(),
+  deadline: z.string().nullable(),
   venue: z.string(),
   status: projectStatusEnum,
   note: z.string(),
@@ -450,7 +450,14 @@ export const Actions = {
           db
             .select()
             .from(schema.projects)
-            .orderBy(asc(schema.projects.deadline)),
+            // Deadline order with no-deadline (NULL) projects last:
+            // SQLite sorts NULL first on ASC, so lead with the
+            // IS NULL flag (0 for dated rows, 1 for NULL).
+            .orderBy(
+              asc(sql`${schema.projects.deadline} is null`),
+              asc(schema.projects.deadline),
+              asc(schema.projects.id),
+            ),
           db
             .select()
             .from(schema.phases)
@@ -951,7 +958,7 @@ export const Actions = {
       kind: kindEnum,
       owner: ownerEnum,
       startDate: dateStr,
-      deadline: dateStr,
+      deadline: optDateStr,
       venue: z.string().default(""),
       note: z.string().default(""),
       parentId: z.number().nullable().default(null),
@@ -1002,7 +1009,7 @@ export const Actions = {
       kind: kindEnum,
       owner: ownerEnum,
       startDate: dateStr,
-      deadline: dateStr,
+      deadline: optDateStr,
       venue: z.string(),
       status: projectStatusEnum.default("active"),
       note: z.string(),

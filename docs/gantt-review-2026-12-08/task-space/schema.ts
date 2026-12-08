@@ -11,7 +11,7 @@ export const projects = sqliteTable("projects", {
     .notNull()
     .default("joint"),
   startDate: text("start_date").notNull(),
-  deadline: text("deadline").notNull(),
+  deadline: text("deadline"),
   venue: text("venue").notNull().default(""),
   status: text("status", { enum: ["active", "done", "submitted"] })
     .notNull()
