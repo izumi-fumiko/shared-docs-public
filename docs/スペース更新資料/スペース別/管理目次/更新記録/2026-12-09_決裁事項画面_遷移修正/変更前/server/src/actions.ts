@@ -177,7 +177,7 @@ function buildRecordUrl(recordPath: string, recordUrl: string): string {
     .split("/")
     .map((seg) => encodeURIComponent(seg))
     .join("/");
-  const encodedVault = encodeURIComponent("サンプル保管庫");
+  const encodedVault = encodeURIComponent("[保管庫名のため伏せ字]");
   return `obsidian://open?vault=${encodedVault}&file=${encodedFile}`;
 }
 

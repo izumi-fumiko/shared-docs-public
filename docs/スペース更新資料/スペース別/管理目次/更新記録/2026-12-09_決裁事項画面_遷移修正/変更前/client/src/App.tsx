@@ -151,7 +151,7 @@ function itemHref(id: string): string {
 // PC:中継ページを経由せず https://muse.ai/thread/<UUID> を直接開く。
 // 開き方はどちらも名前付きタブ(muse-chat)で固定する。スペースはシェルの
 // 枠(iframe)の中で表示され、枠からのトップ遷移は許可されていないため。
-const RELAY_PAGE_URL = "http://192.0.2.1:8787/chat-relay.html";
+const RELAY_PAGE_URL = "http://[接続先アドレスのため伏せ字]:8787/chat-relay.html";
 const MUSE_THREAD_URL = "https://muse.ai/thread";
 
 function isMobileDevice(): boolean {
@@ -873,7 +873,7 @@ function RegistryWaitingSummary({
   );
   const waiting = unfinished.filter((i) => i.waiting_on.trim() !== "");
   const izumiWaiting = waiting.filter(
-    (i) => i.waiting_on.includes("山田") || i.waiting_on.includes("やまだ"),
+    (i) => i.waiting_on.includes("[個人名のため伏せ字（漢字表記）]") || i.waiting_on.includes("[個人名のため伏せ字（かなが表記）]"),
   );
   const countBy = (pick: (i: Item) => string) => {
     const map = new Map<string, number>();
@@ -918,7 +918,7 @@ function RegistryWaitingSummary({
         </div>
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3">
           <span className="block text-sm text-[var(--dim)]">
-            うち待ちの相手が山田さんの項目
+            うち待ちの相手が[個人名のため伏せ字（漢字表記）]さんの項目
           </span>
           <span className="mt-1 block text-4xl font-bold tabular-nums">
             {izumiWaiting.length}
@@ -1283,7 +1283,7 @@ function DecisionOps({
         onSuccess: (data) => {
           finish(data.id, "詳細説明が欲しい");
           if (item.assignee_chat_uuid === "") {
-            setNote("担当は山田さんのため、チャットへの移動はありません。");
+            setNote("担当は[個人名のため伏せ字（漢字表記）]さんのため、チャットへの移動はありません。");
           }
         },
       },
