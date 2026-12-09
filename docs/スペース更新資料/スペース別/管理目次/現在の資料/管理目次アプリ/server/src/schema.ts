@@ -55,6 +55,23 @@
 //                   replace the items table (ordered by batch, then
 //                   position) and the staging area is cleared. Until
 //                   then the items table is untouched.
+// - work_changes:   one row per change request for ordinary work items
+//                   (通常作業の変更申請). Requests are submitted via
+//                   submitworkchange and processed by the registry-side
+//                   reflection flow; the items table (display data) is
+//                   never written by these actions. registry_id is null
+//                   for a 新規作業の登録 request until the reflection
+//                   assigns one (recorded in applied_registry_id).
+//                   base_updated is the target item's updated value at
+//                   submission time, kept as collation material.
+//                   status is one of 申請中 / 処理中 / 反映済み / 競合 /
+//                   失敗 / 取消済み. The item imports (importitems /
+//                   importitemsbatch) never touch these rows, so a
+//                   request in flight survives the scheduled refresh.
+// - work_change_events: append-only history for work_changes (one row
+//                   per operation / state change, with actor, detail
+//                   and recorded_at). Rows are never updated or
+//                   deleted.
 
 import { integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
@@ -183,6 +200,41 @@ export const refreshRecord = sqliteTable("refresh_record", {
   detail: text("detail").notNull().default(""),
   recordedAt: text("recorded_at").notNull(),
   lastOkCollationAt: text("last_ok_collation_at"),
+});
+
+export const workChanges = sqliteTable("work_changes", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  registryId: text("registry_id"),
+  op: text("op").notNull(),
+  changeContent: text("change_content").notNull(),
+  reason: text("reason").notNull().default(""),
+  source: text("source").notNull(),
+  applicant: text("applicant").notNull(),
+  submittedAt: text("submitted_at").notNull(),
+  baseUpdated: text("base_updated").notNull().default(""),
+  status: text("status", {
+    enum: ["申請中", "処理中", "反映済み", "競合", "失敗", "取消済み"],
+  })
+    .notNull()
+    .default("申請中"),
+  processingStartedAt: text("processing_started_at"),
+  appliedAt: text("applied_at"),
+  appliedRegistryId: text("applied_registry_id").notNull().default(""),
+  collationResult: text("collation_result").notNull().default(""),
+  failureDetail: text("failure_detail").notNull().default(""),
+  completionContent: text("completion_content").notNull().default(""),
+  completionCondition: text("completion_condition").notNull().default(""),
+  completionEvidence: text("completion_evidence").notNull().default(""),
+  completionMethod: text("completion_method").notNull().default(""),
+});
+
+export const workChangeEvents = sqliteTable("work_change_events", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  changeId: integer("change_id").notNull(),
+  eventType: text("event_type").notNull(),
+  actor: text("actor").notNull().default(""),
+  detail: text("detail").notNull().default(""),
+  recordedAt: text("recorded_at").notNull(),
 });
 
 export const decisions = sqliteTable("decisions", {

@@ -50,6 +50,13 @@
       "when": 1796818392359,
       "tag": "0007_add_item_section_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1796829467971,
+      "tag": "0008_add_work_changes_tables",
+      "breakpoints": true
     }
   ]
 }

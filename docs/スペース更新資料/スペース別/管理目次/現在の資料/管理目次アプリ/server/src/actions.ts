@@ -16,6 +16,15 @@
 //   canceldecision 決裁の記録を取り消し済みにする (行は残す)
 //   listdecisions 未反映の決裁の記録を返す
 //   markreflected 決裁の記録を反映済みにする
+//   submitworkchange 通常作業の変更申請を登録する (項目データは変えない)
+//   listworkchanges 変更申請の一覧を返す
+//   getworkchange 変更申請1件とその履歴を返す
+//   cancelworkchange 申請中の変更申請を取り消し済みにする
+//   markworkchangeprocessing 変更申請の処理開始を記録する
+//   revertworkchange 処理中の変更申請を申請中へ戻す
+//   markworkchangeapplied 照合結果が一致した変更申請を反映済みにする
+//   markworkchangefailed 変更申請に失敗・競合を記録する
+//   recordworkchangeevent 変更申請の履歴へ1件追記する (処理状態は変えない)
 //   recordrefresh 反映と照合の結果を記録する (最新の記録と最終正常照合時刻を保持)
 //   gethome      保存済みの生成データ1と今日の予定と現在の状態を返す
 //   search       docs の題名と本文を引く (最大50件)
@@ -196,6 +205,156 @@ const decisionRecordSchema = z.object({
   choice: z.string(),
   created_at: z.string(),
 });
+
+// --- 通常作業の変更申請 (work changes) ---
+//
+// Change requests for ordinary work items. Submitting a request never
+// writes the items table: the registry-side reflection flow reads the
+// pending requests, applies them to the registry, and reports back
+// through markworkchangeapplied / markworkchangefailed. Requests
+// against decision items (kind === "決裁") are refused here — decision
+// items change only through the decision flow (recorddecision).
+
+const workChangeOpSchema = z.enum([
+  "新規作業の登録",
+  "題名・説明・分類の変更",
+  "担当の変更",
+  "状態の変更",
+  "待ちの相手の変更",
+  "期限の変更",
+  "完了申請",
+  "作業の取消・統合",
+  "完了した作業の再開",
+]);
+
+const workChangeStatusSchema = z.enum([
+  "申請中",
+  "処理中",
+  "反映済み",
+  "競合",
+  "失敗",
+  "取消済み",
+]);
+
+// States a 状態の変更 request may move a work item to. Moving an item
+// to 完了 is not a plain state change: it goes through 完了申請, which
+// requires the completion evidence. Decision-only states (承認待ち・
+// 選択待ち・質問中・決済済み) are never valid targets here.
+const workStateTargets: readonly string[] = ["未着手", "作業中", "進行中", "待ち"];
+
+const workChangeSchema = z.object({
+  id: z.number(),
+  registry_id: z.string().nullable(),
+  op: z.string(),
+  change_content: z.string(),
+  reason: z.string(),
+  source: z.string(),
+  applicant: z.string(),
+  submitted_at: z.string(),
+  base_updated: z.string(),
+  status: z.string(),
+  processing_started_at: z.string().nullable(),
+  applied_at: z.string().nullable(),
+  applied_registry_id: z.string(),
+  collation_result: z.string(),
+  failure_detail: z.string(),
+  completion_content: z.string(),
+  completion_condition: z.string(),
+  completion_evidence: z.string(),
+  completion_method: z.string(),
+});
+
+const workChangeEventSchema = z.object({
+  id: z.number(),
+  change_id: z.number(),
+  event_type: z.string(),
+  actor: z.string(),
+  detail: z.string(),
+  recorded_at: z.string(),
+});
+
+const submitWorkChangeResponse = z.object({
+  id: z.number(),
+  status: workChangeStatusSchema,
+  submitted_at: z.string(),
+});
+
+type WorkChangeRow = typeof schema.workChanges.$inferSelect;
+type WorkChangeEventRow = typeof schema.workChangeEvents.$inferSelect;
+
+function rowToWorkChange(
+  row: WorkChangeRow,
+): z.infer<typeof workChangeSchema> {
+  return {
+    id: row.id,
+    registry_id: row.registryId,
+    op: row.op,
+    change_content: row.changeContent,
+    reason: row.reason,
+    source: row.source,
+    applicant: row.applicant,
+    submitted_at: row.submittedAt,
+    base_updated: row.baseUpdated,
+    status: row.status,
+    processing_started_at: row.processingStartedAt,
+    applied_at: row.appliedAt,
+    applied_registry_id: row.appliedRegistryId,
+    collation_result: row.collationResult,
+    failure_detail: row.failureDetail,
+    completion_content: row.completionContent,
+    completion_condition: row.completionCondition,
+    completion_evidence: row.completionEvidence,
+    completion_method: row.completionMethod,
+  };
+}
+
+function rowToWorkChangeEvent(
+  row: WorkChangeEventRow,
+): z.infer<typeof workChangeEventSchema> {
+  return {
+    id: row.id,
+    change_id: row.changeId,
+    event_type: row.eventType,
+    actor: row.actor,
+    detail: row.detail,
+    recorded_at: row.recordedAt,
+  };
+}
+
+// Appends one history row for a change request. Events are append-only:
+// nothing updates or deletes them.
+async function appendWorkChangeEvent(
+  ctx: Ctx,
+  changeId: number,
+  eventType: string,
+  actor: string,
+  detail: string,
+): Promise<void> {
+  const db = ctx.db<typeof schema>();
+  await db.insert(schema.workChangeEvents).values({
+    changeId,
+    eventType,
+    actor,
+    detail,
+    recordedAt: new Date().toISOString(),
+  });
+}
+
+async function loadWorkChange(
+  ctx: Ctx,
+  changeId: number,
+): Promise<WorkChangeRow> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db
+    .select()
+    .from(schema.workChanges)
+    .where(eq(schema.workChanges.id, changeId));
+  const row = rows[0];
+  if (!row) {
+    throw new Error("変更申請が見つかりません。");
+  }
+  return row;
+}
 
 type ItemRow = typeof schema.items.$inferSelect;
 
@@ -977,6 +1136,379 @@ export const Actions = {
         .update(schema.decisions)
         .set({ reflected: 1 })
         .where(eq(schema.decisions.id, args.decision_id));
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  submitworkchange: defineAction({
+    description:
+      "通常作業の変更申請を登録する。対象は登録IDで指定し（新規作業の登録では指定しない。登録IDの採番は申請側では行わない）、申請時点の対象項目の更新日時を照合用情報として記録する。決裁の項目への申請、存在しない登録ID、必須情報の欠落、不正な状態変更は拒否する。申請だけでは項目データ（items）は変更しない。完了申請では完了した内容・完了条件・確認に使える根拠・確認方法が必須。",
+    request: z.object({
+      op: workChangeOpSchema,
+      registry_id: z.string().default(""),
+      change_content: z.string().trim().min(1),
+      reason: z.string().default(""),
+      source: z.string().trim().min(1),
+      applicant: z.string().trim().min(1),
+      new_state: z.string().default(""),
+      completion_content: z.string().default(""),
+      completion_condition: z.string().default(""),
+      completion_evidence: z.string().default(""),
+      completion_method: z.string().default(""),
+    }),
+    response: submitWorkChangeResponse,
+    async handler(
+      ctx,
+      args,
+    ): Promise<z.infer<typeof submitWorkChangeResponse>> {
+      const db = ctx.db<typeof schema>();
+      const registryId = args.registry_id.trim();
+      const reason = args.reason.trim();
+
+      let target: ItemRow | undefined;
+      if (args.op === "新規作業の登録") {
+        if (registryId !== "") {
+          throw new Error(
+            "新規作業の登録では登録IDを指定しません。登録IDは登録簿への反映のときに採番されます。",
+          );
+        }
+      } else {
+        if (registryId === "") {
+          throw new Error("対象の登録IDを指定してください。");
+        }
+        const rows = await db
+          .select()
+          .from(schema.items)
+          .where(eq(schema.items.id, registryId));
+        target = rows[0];
+        if (!target) {
+          throw new Error("対象の登録IDの項目が見つかりません。");
+        }
+        if (target.kind === "決裁") {
+          throw new Error(
+            "決裁事項への変更は通常作業の変更申請では受け付けません。決裁専用の経路を使ってください。",
+          );
+        }
+      }
+
+      // Per-operation required fields and state-transition checks.
+      const completion = { content: "", condition: "", evidence: "", method: "" };
+      if (args.op === "状態の変更") {
+        const newState = args.new_state.trim();
+        if (newState === "") {
+          throw new Error("変更後の状態（new_state）を指定してください。");
+        }
+        if (newState === "完了") {
+          throw new Error("完了への変更は、完了申請で行ってください。");
+        }
+        if (!workStateTargets.includes(newState)) {
+          throw new Error(`状態「${newState}」への変更は受け付けません。`);
+        }
+        if (target && target.state === "完了") {
+          throw new Error(
+            "完了した作業の状態を変える場合は「完了した作業の再開」で申請してください。",
+          );
+        }
+        if (target && target.state === newState) {
+          throw new Error("現在の状態と同じ状態への変更は受け付けません。");
+        }
+      }
+      if (args.op === "完了申請") {
+        completion.content = args.completion_content.trim();
+        completion.condition = args.completion_condition.trim();
+        completion.evidence = args.completion_evidence.trim();
+        completion.method = args.completion_method.trim();
+        if (
+          completion.content === "" ||
+          completion.condition === "" ||
+          completion.evidence === "" ||
+          completion.method === ""
+        ) {
+          throw new Error(
+            "完了申請では、完了した内容・完了条件・確認に使える根拠・確認方法のすべてが必要です。",
+          );
+        }
+        if (target && target.state === "完了") {
+          throw new Error("すでに完了している作業への完了申請は受け付けません。");
+        }
+      }
+      if (args.op === "完了した作業の再開") {
+        if (target && target.state !== "完了") {
+          throw new Error("完了していない作業は再開できません。");
+        }
+      }
+
+      const submittedAt = new Date().toISOString();
+      const inserted = await db
+        .insert(schema.workChanges)
+        .values({
+          registryId: target ? registryId : null,
+          op: args.op,
+          changeContent: args.change_content,
+          reason,
+          source: args.source,
+          applicant: args.applicant,
+          submittedAt,
+          baseUpdated: target ? target.updated : "",
+          status: "申請中",
+          completionContent: completion.content,
+          completionCondition: completion.condition,
+          completionEvidence: completion.evidence,
+          completionMethod: completion.method,
+        })
+        .returning({ id: schema.workChanges.id });
+      const row = inserted[0];
+      if (!row) {
+        throw new Error("変更申請を保存できませんでした。");
+      }
+      await appendWorkChangeEvent(
+        ctx,
+        row.id,
+        "申請",
+        args.applicant,
+        `${args.op}を申請しました。申請元：${args.source}`,
+      );
+      ctx.invalidateQueries();
+      return { id: row.id, status: "申請中", submitted_at: submittedAt };
+    },
+  }),
+
+  listworkchanges: defineAction({
+    description:
+      "変更申請の一覧を申請された順に返す。処理状態（申請中・処理中・反映済み・競合・失敗・取消済み）での絞り込みができる。",
+    request: z.object({
+      status: workChangeStatusSchema.optional(),
+    }),
+    response: z.object({
+      total: z.number(),
+      changes: z.array(workChangeSchema),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const base = db.select().from(schema.workChanges);
+      const rows = await (args.status !== undefined
+        ? base
+            .where(eq(schema.workChanges.status, args.status))
+            .orderBy(asc(schema.workChanges.id))
+        : base.orderBy(asc(schema.workChanges.id)));
+      const changes = rows.map(rowToWorkChange);
+      return { total: changes.length, changes };
+    },
+  }),
+
+  getworkchange: defineAction({
+    description: "変更申請1件と、その履歴（記録された順）を返す。",
+    request: z.object({ change_id: z.number().int() }),
+    response: z.object({
+      change: workChangeSchema,
+      events: z.array(workChangeEventSchema),
+    }),
+    async handler(ctx, args) {
+      const db = ctx.db<typeof schema>();
+      const row = await loadWorkChange(ctx, args.change_id);
+      const eventRows = await db
+        .select()
+        .from(schema.workChangeEvents)
+        .where(eq(schema.workChangeEvents.changeId, args.change_id))
+        .orderBy(asc(schema.workChangeEvents.id));
+      return {
+        change: rowToWorkChange(row),
+        events: eventRows.map(rowToWorkChangeEvent),
+      };
+    },
+  }),
+
+  cancelworkchange: defineAction({
+    description:
+      "変更申請を取り消し済みにする。取り消せるのは申請中の申請だけで、行自体は残し、履歴へ記録する。",
+    request: z.object({
+      change_id: z.number().int(),
+      actor: z.string().default(""),
+      reason: z.string().default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const row = await loadWorkChange(ctx, args.change_id);
+      if (row.status !== "申請中") {
+        throw new Error("申請中の変更申請だけを取り消せます。");
+      }
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.workChanges)
+        .set({ status: "取消済み" })
+        .where(eq(schema.workChanges.id, args.change_id));
+      const reason = args.reason.trim();
+      await appendWorkChangeEvent(
+        ctx,
+        args.change_id,
+        "取消",
+        args.actor,
+        reason !== "" ? reason : "申請を取り消しました。",
+      );
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  markworkchangeprocessing: defineAction({
+    description:
+      "変更申請の処理開始を記録する。申請中の申請だけを処理中へ移し、処理開始日時を記録する。",
+    request: z.object({
+      change_id: z.number().int(),
+      actor: z.string().default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const row = await loadWorkChange(ctx, args.change_id);
+      if (row.status !== "申請中") {
+        throw new Error("申請中の変更申請だけ処理を開始できます。");
+      }
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.workChanges)
+        .set({
+          status: "処理中",
+          processingStartedAt: new Date().toISOString(),
+        })
+        .where(eq(schema.workChanges.id, args.change_id));
+      await appendWorkChangeEvent(
+        ctx,
+        args.change_id,
+        "処理開始",
+        args.actor,
+        "処理を開始しました。",
+      );
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  revertworkchange: defineAction({
+    description:
+      "処理中の変更申請を申請中へ戻す。確認できない場合の差し戻しや、処理の途中で停止した場合の回復に使う。戻す理由は必須で、履歴へ記録する。処理開始日時は空に戻る。",
+    request: z.object({
+      change_id: z.number().int(),
+      reason: z.string().trim().min(1),
+      actor: z.string().default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const row = await loadWorkChange(ctx, args.change_id);
+      if (row.status !== "処理中") {
+        throw new Error("処理中の変更申請だけを申請中へ戻せます。");
+      }
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.workChanges)
+        .set({ status: "申請中", processingStartedAt: null })
+        .where(eq(schema.workChanges.id, args.change_id));
+      await appendWorkChangeEvent(
+        ctx,
+        args.change_id,
+        "申請中へ戻す",
+        args.actor,
+        args.reason,
+      );
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  markworkchangeapplied: defineAction({
+    description:
+      "変更申請を反映済みにする。登録簿への反映処理だけが実行する操作で、入力には反映後の登録IDと照合結果が必須。照合結果が「一致」でない場合は反映済みにせず拒否する。反映日時と反映後の登録IDを記録し、新規登録の申請では対象の登録IDにも反映後の登録IDを記録する。",
+    request: z.object({
+      change_id: z.number().int(),
+      applied_registry_id: z.string().trim().min(1),
+      collation_result: z.string().trim().min(1),
+      actor: z.string().default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      if (args.collation_result !== "一致") {
+        throw new Error(
+          "照合結果が「一致」ではないため、反映済みにできません。",
+        );
+      }
+      const row = await loadWorkChange(ctx, args.change_id);
+      if (row.status !== "申請中" && row.status !== "処理中") {
+        throw new Error("申請中または処理中の変更申請だけを反映済みにできます。");
+      }
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.workChanges)
+        .set({
+          status: "反映済み",
+          appliedAt: new Date().toISOString(),
+          appliedRegistryId: args.applied_registry_id,
+          collationResult: args.collation_result,
+          registryId: row.registryId ?? args.applied_registry_id,
+        })
+        .where(eq(schema.workChanges.id, args.change_id));
+      await appendWorkChangeEvent(
+        ctx,
+        args.change_id,
+        "反映済み",
+        args.actor,
+        `登録簿へ反映しました。反映後の登録ID：${args.applied_registry_id}、照合結果：${args.collation_result}`,
+      );
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  markworkchangefailed: defineAction({
+    description:
+      "変更申請に失敗または競合を記録する。競合と失敗は処理状態として区別して記録し、内容は必須。終了した申請（反映済み・取消済み）には記録できない。",
+    request: z.object({
+      change_id: z.number().int(),
+      result: z.enum(["競合", "失敗"]),
+      detail: z.string().trim().min(1),
+      actor: z.string().default(""),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      const row = await loadWorkChange(ctx, args.change_id);
+      if (row.status === "反映済み" || row.status === "取消済み") {
+        throw new Error("終了した変更申請には失敗・競合を記録できません。");
+      }
+      const db = ctx.db<typeof schema>();
+      await db
+        .update(schema.workChanges)
+        .set({ status: args.result, failureDetail: args.detail })
+        .where(eq(schema.workChanges.id, args.change_id));
+      await appendWorkChangeEvent(
+        ctx,
+        args.change_id,
+        args.result,
+        args.actor,
+        args.detail,
+      );
+      ctx.invalidateQueries();
+      return { ok: true };
+    },
+  }),
+
+  recordworkchangeevent: defineAction({
+    description:
+      "変更申請の履歴へ1件追記する。処理状態は変えない。未確認の理由の記録や、処理の途中経過の記録に使う。存在しない変更申請ID、空の種類・内容は拒否する。",
+    request: z.object({
+      change_id: z.number().int(),
+      event_type: z.string().trim().min(1),
+      actor: z.string().default(""),
+      detail: z.string().trim().min(1),
+    }),
+    response: okResponse,
+    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+      await loadWorkChange(ctx, args.change_id);
+      await appendWorkChangeEvent(
+        ctx,
+        args.change_id,
+        args.event_type,
+        args.actor,
+        args.detail,
+      );
       ctx.invalidateQueries();
       return { ok: true };
     },

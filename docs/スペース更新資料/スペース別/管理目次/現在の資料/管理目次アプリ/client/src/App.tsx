@@ -13,6 +13,12 @@
 //                             （?f= 無しは全部。絞り込みもハッシュに持つ）
 //   #/search?q=<語>           検索結果
 //   #/item/<id>               項目の画面
+//   #/work/new                新規作業の登録（変更申請の作成）
+//   #/item/<id>/apply/<mode>  項目への変更申請の作成
+//                             （edit=変更、complete=完了申請、
+//                              cancel=取消・統合、reopen=再開）
+//   #/changes?s=<状態>        変更申請の一覧（処理状態で絞り込み可）
+//   #/change/<申請ID>         変更申請の画面（内容と履歴）
 // 戻る操作と再読み込みで同じ場所に戻れる。
 //
 // 表示する件数はすべて反映された生成データの値をそのまま出す。
@@ -43,6 +49,10 @@ import {
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiRequest, type ApiResponse } from "./api";
+import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
+import type { Actions } from "../../server/src/actions";
+
+const FIELDS = actionFields<typeof Actions>();
 
 type HomeResponse = ApiResponse<typeof api, "gethome">;
 type HomeData = NonNullable<HomeResponse["data"]>;
@@ -68,7 +78,11 @@ type Route =
   | { view: "home" }
   | { view: "category"; key: string; sub?: string; query: string }
   | { view: "search"; q: string }
-  | { view: "item"; id: string };
+  | { view: "item"; id: string }
+  | { view: "worknew" }
+  | { view: "workapply"; id: string; mode: string }
+  | { view: "workchanges"; query: string }
+  | { view: "workchange"; id: number };
 
 const FALLBACK_CATEGORIES: { key: string; label: string }[] = [
   { key: "決裁事項", label: "決裁事項" },
@@ -110,13 +124,40 @@ function parseRoute(hashValue?: string): Route {
     }
     return { view: "category", key, sub, query };
   }
-  if (path.startsWith("/item/")) {
-    const id = path.slice("/item/".length);
-    try {
-      return { view: "item", id: decodeURIComponent(id) };
-    } catch {
-      return { view: "item", id };
+  if (path === "/work/new") {
+    return { view: "worknew" };
+  }
+  if (path === "/changes") {
+    return { view: "workchanges", query };
+  }
+  if (path.startsWith("/change/")) {
+    const id = Number(path.slice("/change/".length));
+    if (Number.isInteger(id) && id > 0) {
+      return { view: "workchange", id };
     }
+    return { view: "workchanges", query: "" };
+  }
+  if (path.startsWith("/item/")) {
+    const rest = path.slice("/item/".length);
+    const segments = rest.split("/");
+    const rawId = segments[0] ?? "";
+    let id = rawId;
+    try {
+      id = decodeURIComponent(rawId);
+    } catch {
+      id = rawId;
+    }
+    const rawMode = segments[1] === "apply" ? segments[2] : undefined;
+    if (rawMode) {
+      let mode = rawMode;
+      try {
+        mode = decodeURIComponent(rawMode);
+      } catch {
+        mode = rawMode;
+      }
+      return { view: "workapply", id, mode };
+    }
+    return { view: "item", id };
   }
   return { view: "home" };
 }
@@ -206,6 +247,10 @@ function spaceUrl(slug: string): string {
 
 function itemHref(id: string): string {
   return `#/item/${encodeURIComponent(id)}`;
+}
+
+function workApplyHref(id: string, mode: string): string {
+  return `#/item/${encodeURIComponent(id)}/apply/${mode}`;
 }
 
 // 検索索引の記録（proc:）を開くリンク。組み立てはサーバー側の
@@ -919,7 +964,7 @@ function RegistryWaitingSummary({
         </div>
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3">
           <span className="block text-sm text-[var(--dim)]">
-            うち待ちの相手が[個人名のため伏せ字（漢字表記）]さんの項目
+            うち待ちの相手が泉さんの項目
           </span>
           <span className="mt-1 block text-4xl font-bold tabular-nums">
             {izumiWaiting.length}
@@ -1324,7 +1369,7 @@ function DecisionOps({
         onSuccess: (data) => {
           finish(data.id, "詳細説明が欲しい");
           if (item.assignee_chat_uuid === "") {
-            setNote("担当は[個人名のため伏せ字（漢字表記）]さんのため、チャットへの移動はありません。");
+            setNote("担当は泉さんのため、チャットへの移動はありません。");
           }
         },
       },
@@ -2257,6 +2302,22 @@ function WorkList({
         </div>
       ) : (
         <div className="mt-3">
+          <div className="mb-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => navigate("#/work/new")}
+              className={BTN_PRIMARY}
+            >
+              新規作業を登録する
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("#/changes")}
+              className={BTN}
+            >
+              変更申請の処理状況を見る
+            </button>
+          </div>
           <SortSelect value={sort} onChange={setSort} includeCompleted />
           {items.length === 0 ? (
             <p className="mt-4 text-[15px]">作業項目はありません。</p>
@@ -2269,6 +2330,1148 @@ function WorkList({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+// --- 通常作業の変更申請 ---
+//
+// 作業項目の変更は、項目データを直接書き換えず、変更申請として送る。
+// 申請は登録簿側の反映の流れで処理され、「反映済み」になって初めて
+// 登録簿へ反映されたことになる。それまでは画面でも反映されたとは
+// 表示しない。決裁の項目（種別が決裁）には通常作業の変更申請の
+// 操作を出さない（決裁の操作は従来の決裁画面のまま）。
+
+const WORK_CHANGE_SOURCE = "管理目次画面";
+const WORK_CHANGE_APPLICANT = "泉さん";
+
+const WORK_CHANGE_STATUSES = [
+  "申請中",
+  "処理中",
+  "反映済み",
+  "競合",
+  "失敗",
+  "取消済み",
+] as const;
+
+type WorkChangeStatus = (typeof WORK_CHANGE_STATUSES)[number];
+type WorkChangesResponse = ApiResponse<typeof api, "listworkchanges">;
+type WorkChange = WorkChangesResponse["changes"][number];
+type SubmitWorkChangeArgs = ApiRequest<typeof api, "submitworkchange">;
+type WorkChangeOp = SubmitWorkChangeArgs["op"];
+
+// 項目画面の編集で選べる操作の種類。
+const EDIT_OPS: WorkChangeOp[] = [
+  "題名・説明・分類の変更",
+  "担当の変更",
+  "状態の変更",
+  "待ちの相手の変更",
+  "期限の変更",
+];
+
+// 状態の変更で選べる変更先。完了への変更は完了申請でのみ扱う。
+const WORK_STATE_TARGETS = ["未着手", "作業中", "進行中", "待ち"];
+
+const FIELD_LABEL = "block text-sm font-bold";
+const FIELD_INPUT =
+  "mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[15px] text-[var(--text)]";
+
+// 変更申請の処理状態の印。処理状態は泉さんが判断に使う情報なので、
+// 状態ごとに色分けして言葉そのままに出す。
+function workChangeStatusColors(status: string): {
+  color: string;
+  background: string;
+} {
+  switch (status) {
+    case "申請中":
+      return {
+        color: "var(--state-pending)",
+        background: "var(--state-pending-bg)",
+      };
+    case "処理中":
+      return {
+        color: "var(--state-active)",
+        background: "var(--state-active-bg)",
+      };
+    case "反映済み":
+      return { color: "var(--state-done)", background: "var(--state-done-bg)" };
+    case "競合":
+    case "失敗":
+      return { color: "var(--warn)", background: "var(--warn-bg)" };
+    default:
+      return {
+        color: "var(--state-neutral)",
+        background: "var(--state-neutral-bg)",
+      };
+  }
+}
+
+function WorkChangeStatusBadge({ status }: { status: string }) {
+  const colors = workChangeStatusColors(status);
+  return (
+    <span
+      className="inline-block shrink-0 rounded px-2 py-0.5 text-xs font-bold whitespace-nowrap"
+      style={{ background: colors.background, color: colors.color }}
+    >
+      {status}
+    </span>
+  );
+}
+
+// 申請日時などの時刻は ISO 形式で届くため、日本時間の読みやすい形に
+// 直して出す。解釈できない文字列はそのまま出す。
+function formatInstant(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString("ja-JP", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function workChangeHref(id: number): string {
+  return `#/change/${id}`;
+}
+
+function WorkChangeRow({ change }: { change: WorkChange }) {
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={() => navigate(workChangeHref(change.id))}
+        aria-label={`変更申請「${change.op}」を開く`}
+        className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left hover:bg-[var(--bg)]"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="text-[15px] font-semibold">{change.op}</span>
+            <WorkChangeStatusBadge status={change.status} />
+          </span>
+          <span className="mt-1 block text-sm text-[var(--dim)]">
+            {change.registry_id
+              ? `対象：登録ID ${change.registry_id}`
+              : "対象：新規作業"}
+            {"　"}
+            申請日時：{formatInstant(change.submitted_at)}
+          </span>
+        </span>
+        <span aria-hidden="true" className="shrink-0 text-lg text-[var(--dim)]">
+          ›
+        </span>
+      </button>
+    </li>
+  );
+}
+
+// 項目画面に出す、その項目への変更申請の一覧。対象の登録IDで絞る。
+// 申請を選ぶと個別の申請の画面（内容と履歴）が開く。
+function ItemWorkChanges({ itemId }: { itemId: string }) {
+  const query = useQuery({
+    queryKey: ["listworkchanges", ""],
+    queryFn: async () => await api.listworkchanges({}),
+  });
+  if (query.isPending) {
+    return (
+      <p className="mt-4 text-sm text-[var(--dim)]">変更申請を読み込み中…</p>
+    );
+  }
+  if (query.error) {
+    return (
+      <p className="mt-4 text-sm" style={{ color: "var(--warn)" }}>
+        変更申請の読み込みに失敗しました。
+      </p>
+    );
+  }
+  const changes = query.data.changes.filter((c) => c.registry_id === itemId);
+  return (
+    <div className="mt-5">
+      <h3 className="text-sm font-bold">この項目への変更申請</h3>
+      {changes.length === 0 ? (
+        <p className="mt-2 text-sm text-[var(--dim)]">
+          この項目への変更申請はまだありません。
+        </p>
+      ) : (
+        <>
+          <ul className="mt-2 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)]">
+            {changes.map((c) => (
+              <WorkChangeRow key={c.id} change={c} />
+            ))}
+          </ul>
+          <p className="mt-2 text-sm text-[var(--dim)]">
+            申請を選ぶと、内容と履歴の画面が開きます。
+          </p>
+        </>
+      )}
+    </div>
+  );
+}
+
+// 新規作業の登録画面。登録IDは申請側では採番せず、空で送る
+// （採番は登録簿への反映のときにされる）。
+function NewWorkView({ itemsData }: { itemsData: ItemsResponse | undefined }) {
+  const queryClient = useQueryClient();
+  const [title, setTitle] = useState("");
+  const [summary, setSummary] = useState("");
+  const [category, setCategory] = useState("");
+  const [subcategory, setSubcategory] = useState("");
+  const [assignee, setAssignee] = useState("");
+  const [deadline, setDeadline] = useState("");
+  const [waitingOn, setWaitingOn] = useState("");
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: async (args: SubmitWorkChangeArgs) =>
+      await api.submitworkchange(args),
+    onError: (e) => setError(e.message),
+  });
+
+  const categories = itemsData
+    ? [...new Set(itemsData.items.map((i) => i.category))]
+    : [];
+  const categoryOptions =
+    categories.length > 0 ? categories : ["進行中の作業"];
+  const effectiveCategory =
+    category !== ""
+      ? category
+      : categoryOptions.includes("進行中の作業")
+        ? "進行中の作業"
+        : (categoryOptions[0] ?? "進行中の作業");
+
+  const onSubmit = (ev: FormEvent) => {
+    ev.preventDefault();
+    if (title.trim() === "") {
+      setError("題名を入力してください。");
+      return;
+    }
+    if (summary.trim() === "") {
+      setError("説明（何の作業か）を入力してください。");
+      return;
+    }
+    if (assignee.trim() === "") {
+      setError("担当を入力してください。");
+      return;
+    }
+    setError(null);
+    const lines = [
+      `題名：${title.trim()}`,
+      `説明：${summary.trim()}`,
+      `分類：${effectiveCategory}${
+        subcategory.trim() !== "" ? `／${subcategory.trim()}` : ""
+      }`,
+      `担当：${assignee.trim()}`,
+    ];
+    if (deadline.trim() !== "") lines.push(`期限：${deadline.trim()}`);
+    if (waitingOn.trim() !== "") {
+      lines.push(`待ちの相手：${waitingOn.trim()}`);
+    }
+    mutation.mutate(
+      {
+        op: "新規作業の登録",
+        registry_id: "",
+        change_content: lines.join("\n"),
+        reason: reason.trim(),
+        source: WORK_CHANGE_SOURCE,
+        applicant: WORK_CHANGE_APPLICANT,
+      },
+      {
+        onSuccess: (data) => {
+          void queryClient.invalidateQueries({
+            queryKey: ["listworkchanges"],
+          });
+          navigate(workChangeHref(data.id));
+        },
+      },
+    );
+  };
+
+  return (
+    <div>
+      <h1 className="text-2xl font-bold">新規作業の登録</h1>
+      <p className="mt-2 text-[15px] leading-relaxed text-[var(--dim)]">
+        新しい作業の登録を申請します。申請が「反映済み」になるまでは登録簿へ登録されません。登録IDは反映のときに採番されます。
+      </p>
+      <form onSubmit={onSubmit} className="mt-4 space-y-4">
+        <div>
+          <label className={FIELD_LABEL} htmlFor="new-work-title">
+            題名
+          </label>
+          <input
+            id="new-work-title"
+            type="text"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className={FIELD_INPUT}
+          />
+        </div>
+        <div>
+          <label className={FIELD_LABEL} htmlFor="new-work-summary">
+            説明（何の作業か）
+          </label>
+          <textarea
+            id="new-work-summary"
+            rows={4}
+            value={summary}
+            onChange={(e) => setSummary(e.target.value)}
+            className={FIELD_INPUT}
+          />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className={FIELD_LABEL} htmlFor="new-work-category">
+              分類（大分類）
+            </label>
+            <select
+              id="new-work-category"
+              value={effectiveCategory}
+              onChange={(e) => setCategory(e.target.value)}
+              className={FIELD_INPUT}
+            >
+              {categoryOptions.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className={FIELD_LABEL} htmlFor="new-work-subcategory">
+              分類（中分類）
+            </label>
+            <input
+              id="new-work-subcategory"
+              type="text"
+              value={subcategory}
+              onChange={(e) => setSubcategory(e.target.value)}
+              className={FIELD_INPUT}
+            />
+          </div>
+        </div>
+        <div>
+          <label className={FIELD_LABEL} htmlFor="new-work-assignee">
+            担当
+          </label>
+          <input
+            id="new-work-assignee"
+            type="text"
+            value={assignee}
+            onChange={(e) => setAssignee(e.target.value)}
+            className={FIELD_INPUT}
+          />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className={FIELD_LABEL} htmlFor="new-work-deadline">
+              期限
+            </label>
+            <input
+              id="new-work-deadline"
+              type="text"
+              placeholder="例：2026-12-20"
+              value={deadline}
+              onChange={(e) => setDeadline(e.target.value)}
+              className={FIELD_INPUT}
+            />
+          </div>
+          <div>
+            <label className={FIELD_LABEL} htmlFor="new-work-waiting">
+              待ちの相手
+            </label>
+            <input
+              id="new-work-waiting"
+              type="text"
+              value={waitingOn}
+              onChange={(e) => setWaitingOn(e.target.value)}
+              className={FIELD_INPUT}
+            />
+          </div>
+        </div>
+        <div>
+          <label className={FIELD_LABEL} htmlFor="new-work-reason">
+            変更理由
+          </label>
+          <textarea
+            id="new-work-reason"
+            {...FIELDS.submitworkchange.reason}
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className={FIELD_INPUT}
+          />
+        </div>
+        {error && (
+          <p className="text-sm" style={{ color: "var(--warn)" }}>
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            disabled={mutation.isPending}
+            className={BTN_PRIMARY}
+          >
+            登録を申請する
+          </button>
+          <button
+            type="button"
+            onClick={() => navigate(categoryHref("進行中の作業", "list"))}
+            className={BTN}
+          >
+            作業項目の一覧へ戻る
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// 項目への変更申請の作成画面。mode で申請の種類を分ける:
+// edit = 変更（操作の種類を選ぶ）、complete = 完了申請、
+// cancel = 作業の取消・統合、reopen = 完了した作業の再開。
+function WorkApplyView({
+  itemsData,
+  id,
+  mode,
+}: {
+  itemsData: ItemsResponse | undefined;
+  id: string;
+  mode: string;
+}) {
+  const queryClient = useQueryClient();
+  const [op, setOp] = useState<WorkChangeOp>("題名・説明・分類の変更");
+  const [newState, setNewState] = useState("");
+  const [changeContent, setChangeContent] = useState("");
+  const [reason, setReason] = useState("");
+  const [completionContent, setCompletionContent] = useState("");
+  const [completionCondition, setCompletionCondition] = useState("");
+  const [completionEvidence, setCompletionEvidence] = useState("");
+  const [completionMethod, setCompletionMethod] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: async (args: SubmitWorkChangeArgs) =>
+      await api.submitworkchange(args),
+    onError: (e) => setError(e.message),
+  });
+
+  if (!itemsData) {
+    return <p className="text-[15px] text-[var(--dim)]">読み込み中…</p>;
+  }
+  if (!itemsData.imported) {
+    return (
+      <Notice>
+        <p className="font-bold">項目データはまだ反映されていません。</p>
+        <p className="mt-1 text-[var(--dim)]">
+          反映されると、変更申請が作成できます。
+        </p>
+      </Notice>
+    );
+  }
+  const item = itemsData.items.find((i) => i.id === id);
+  if (!item) {
+    return (
+      <Notice>
+        「{id}」の項目は反映された項目データにありません。左のメニューから分類を選んでください。
+      </Notice>
+    );
+  }
+  if (item.kind === "決裁") {
+    return (
+      <div>
+        <h1 className="text-2xl font-bold">変更申請</h1>
+        <div className="mt-4">
+          <Notice>
+            決裁の項目には通常作業の変更申請は作成できません。決裁の操作は「決裁事項」の画面で行ってください。
+          </Notice>
+        </div>
+        <div className="mt-4">
+          <button
+            type="button"
+            onClick={() => navigate(itemHref(item.id))}
+            className={BTN}
+          >
+            項目の画面へ戻る
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const effectiveMode =
+    mode === "complete" || mode === "cancel" || mode === "reopen"
+      ? mode
+      : "edit";
+  const heading =
+    effectiveMode === "complete"
+      ? "完了申請の作成"
+      : effectiveMode === "cancel"
+        ? "作業の取消・統合の申請"
+        : effectiveMode === "reopen"
+          ? "完了した作業の再開の申請"
+          : "変更申請の作成";
+
+  const backButton = (
+    <button
+      type="button"
+      onClick={() => navigate(itemHref(item.id))}
+      className={BTN}
+    >
+      項目の画面へ戻る
+    </button>
+  );
+
+  if (effectiveMode === "complete" && item.state === "完了") {
+    return (
+      <div>
+        <h1 className="text-2xl font-bold">{heading}</h1>
+        <div className="mt-4">
+          <Notice>この作業はすでに完了しています。</Notice>
+        </div>
+        <div className="mt-4">{backButton}</div>
+      </div>
+    );
+  }
+  if (effectiveMode === "reopen" && item.state !== "完了") {
+    return (
+      <div>
+        <h1 className="text-2xl font-bold">{heading}</h1>
+        <div className="mt-4">
+          <Notice>完了していない作業は再開できません。</Notice>
+        </div>
+        <div className="mt-4">{backButton}</div>
+      </div>
+    );
+  }
+
+  const submit = (args: SubmitWorkChangeArgs) => {
+    mutation.mutate(args, {
+      onSuccess: (data) => {
+        void queryClient.invalidateQueries({ queryKey: ["listworkchanges"] });
+        navigate(workChangeHref(data.id));
+      },
+    });
+  };
+
+  const onSubmit = (ev: FormEvent) => {
+    ev.preventDefault();
+    const base = {
+      registry_id: item.id,
+      reason: reason.trim(),
+      source: WORK_CHANGE_SOURCE,
+      applicant: WORK_CHANGE_APPLICANT,
+    };
+    if (effectiveMode === "complete") {
+      if (
+        completionContent.trim() === "" ||
+        completionCondition.trim() === "" ||
+        completionEvidence.trim() === "" ||
+        completionMethod.trim() === ""
+      ) {
+        setError(
+          "完了した内容・完了条件・確認に使える根拠・確認方法のすべてを入力してください。",
+        );
+        return;
+      }
+      setError(null);
+      const content = [
+        `完了した内容：${completionContent.trim()}`,
+        `完了条件：${completionCondition.trim()}`,
+        `確認に使える根拠：${completionEvidence.trim()}`,
+        `確認方法：${completionMethod.trim()}`,
+      ].join("\n");
+      submit({
+        ...base,
+        op: "完了申請",
+        change_content: content,
+        completion_content: completionContent.trim(),
+        completion_condition: completionCondition.trim(),
+        completion_evidence: completionEvidence.trim(),
+        completion_method: completionMethod.trim(),
+      });
+      return;
+    }
+    if (changeContent.trim() === "") {
+      setError("変更内容を入力してください。");
+      return;
+    }
+    if (effectiveMode === "edit") {
+      if (op === "状態の変更" && newState === "") {
+        setError("変更後の状態を選んでください。");
+        return;
+      }
+      setError(null);
+      submit({
+        ...base,
+        op,
+        change_content: changeContent.trim(),
+        new_state: op === "状態の変更" ? newState : "",
+      });
+      return;
+    }
+    setError(null);
+    submit({
+      ...base,
+      op:
+        effectiveMode === "cancel"
+          ? "作業の取消・統合"
+          : "完了した作業の再開",
+      change_content: changeContent.trim(),
+    });
+  };
+
+  return (
+    <div>
+      <h1 className="text-2xl font-bold">{heading}</h1>
+      <div className="mt-3 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[15px] font-semibold">{item.title}</span>
+          <StateBadge state={item.state} />
+        </div>
+        <dl className="mt-2 space-y-1 text-sm text-[var(--dim)]">
+          <p>登録ID：{item.id}</p>
+          <p>
+            分類：{item.category}／{item.subcategory}
+          </p>
+          <p>担当：{item.assignee}</p>
+          {item.waiting_on !== "" && <p>待ちの相手：{item.waiting_on}</p>}
+          {item.deadline !== "" && <p>期限：{item.deadline}</p>}
+        </dl>
+      </div>
+      {effectiveMode === "complete" ? (
+        <p className="mt-3 text-[15px] leading-relaxed" style={{ color: "var(--warn)" }}>
+          完了申請を送っても、この申請だけでは項目の状態は完了になりません。登録簿への反映が終わり、申請が「反映済み」になって初めて、項目が完了として扱われます。
+        </p>
+      ) : (
+        <p className="mt-3 text-[15px] leading-relaxed text-[var(--dim)]">
+          申請が「反映済み」になるまでは、項目の内容は変わりません。
+        </p>
+      )}
+      <form onSubmit={onSubmit} className="mt-4 space-y-4">
+        {effectiveMode === "edit" && (
+          <>
+            <div>
+              <label className={FIELD_LABEL} htmlFor="apply-op">
+                操作の種類
+              </label>
+              <select
+                id="apply-op"
+                value={op}
+                onChange={(e) => setOp(e.target.value as WorkChangeOp)}
+                className={FIELD_INPUT}
+              >
+                {EDIT_OPS.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {op === "状態の変更" && (
+              <div>
+                <label className={FIELD_LABEL} htmlFor="apply-new-state">
+                  変更後の状態
+                </label>
+                <select
+                  id="apply-new-state"
+                  value={newState}
+                  onChange={(e) => setNewState(e.target.value)}
+                  className={FIELD_INPUT}
+                >
+                  <option value="">選んでください</option>
+                  {WORK_STATE_TARGETS.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-sm text-[var(--dim)]">
+                  完了への変更は、この画面ではなく完了申請で行ってください。
+                </p>
+              </div>
+            )}
+          </>
+        )}
+        {effectiveMode === "complete" ? (
+          <>
+            <div>
+              <label className={FIELD_LABEL} htmlFor="apply-completion-content">
+                完了した内容
+              </label>
+              <textarea
+                id="apply-completion-content"
+                {...FIELDS.submitworkchange.completion_content}
+                rows={3}
+                value={completionContent}
+                onChange={(e) => setCompletionContent(e.target.value)}
+                className={FIELD_INPUT}
+              />
+            </div>
+            <div>
+              <label
+                className={FIELD_LABEL}
+                htmlFor="apply-completion-condition"
+              >
+                完了条件
+              </label>
+              <textarea
+                id="apply-completion-condition"
+                {...FIELDS.submitworkchange.completion_condition}
+                rows={3}
+                value={completionCondition}
+                onChange={(e) => setCompletionCondition(e.target.value)}
+                className={FIELD_INPUT}
+              />
+            </div>
+            <div>
+              <label className={FIELD_LABEL} htmlFor="apply-completion-evidence">
+                確認に使える根拠
+              </label>
+              <textarea
+                id="apply-completion-evidence"
+                {...FIELDS.submitworkchange.completion_evidence}
+                rows={3}
+                value={completionEvidence}
+                onChange={(e) => setCompletionEvidence(e.target.value)}
+                className={FIELD_INPUT}
+              />
+            </div>
+            <div>
+              <label className={FIELD_LABEL} htmlFor="apply-completion-method">
+                確認方法
+              </label>
+              <textarea
+                id="apply-completion-method"
+                {...FIELDS.submitworkchange.completion_method}
+                rows={3}
+                value={completionMethod}
+                onChange={(e) => setCompletionMethod(e.target.value)}
+                className={FIELD_INPUT}
+              />
+            </div>
+          </>
+        ) : (
+          <div>
+            <label className={FIELD_LABEL} htmlFor="apply-change-content">
+              変更内容
+            </label>
+            <textarea
+              id="apply-change-content"
+              {...FIELDS.submitworkchange.change_content}
+              rows={4}
+              value={changeContent}
+              onChange={(e) => setChangeContent(e.target.value)}
+              className={FIELD_INPUT}
+            />
+            {effectiveMode === "cancel" && (
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                取り消すのか、別の作業へ統合するのかを書いてください。統合の場合は統合先も書いてください。
+              </p>
+            )}
+          </div>
+        )}
+        <div>
+          <label className={FIELD_LABEL} htmlFor="apply-reason">
+            変更理由
+          </label>
+          <textarea
+            id="apply-reason"
+            {...FIELDS.submitworkchange.reason}
+            rows={3}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            className={FIELD_INPUT}
+          />
+        </div>
+        {error && (
+          <p className="text-sm" style={{ color: "var(--warn)" }}>
+            {error}
+          </p>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="submit"
+            disabled={mutation.isPending}
+            className={BTN_PRIMARY}
+          >
+            申請する
+          </button>
+          {backButton}
+        </div>
+      </form>
+    </div>
+  );
+}
+
+// 変更申請の一覧画面。処理状態での絞り込みは URL ハッシュの ?s= に持つ。
+function WorkChangesView({ query }: { query: string }) {
+  const s = new URLSearchParams(query).get("s");
+  const status: WorkChangeStatus | undefined =
+    s !== null && (WORK_CHANGE_STATUSES as readonly string[]).includes(s)
+      ? (s as WorkChangeStatus)
+      : undefined;
+  const listQuery = useQuery({
+    queryKey: ["listworkchanges", status ?? ""],
+    queryFn: async () =>
+      status
+        ? await api.listworkchanges({ status })
+        : await api.listworkchanges({}),
+  });
+
+  const filterButton = (value: WorkChangeStatus | undefined, label: string) => {
+    const selected = status === value;
+    const colors = value ? workChangeStatusColors(value) : undefined;
+    return (
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={() =>
+          navigate(
+            value
+              ? `#/changes?s=${encodeURIComponent(value)}`
+              : "#/changes",
+          )
+        }
+        className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-bold"
+        style={
+          selected
+            ? {
+                background: colors?.background ?? "var(--band)",
+                color: colors?.color ?? "var(--band-text)",
+                border: `2px solid ${colors?.color ?? "var(--band)"}`,
+              }
+            : {
+                background: "var(--surface)",
+                color: "var(--text)",
+                border: "2px solid var(--border)",
+              }
+        }
+      >
+        {colors && (
+          <span
+            aria-hidden="true"
+            className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ background: colors.color }}
+          />
+        )}
+        {label}
+      </button>
+    );
+  };
+
+  return (
+    <div>
+      <div className="border-b-2 border-[var(--band)] pb-2">
+        <h1 className="text-2xl font-bold">変更申請の処理状況</h1>
+      </div>
+      <p className="mt-3 text-[15px] leading-relaxed text-[var(--dim)]">
+        申請は登録簿側で処理されます。「反映済み」になるまでは、変更が登録簿へ反映されたことにはなりません。
+      </p>
+      <div className="mt-3">
+        <button
+          type="button"
+          onClick={() => navigate("#/work/new")}
+          className={BTN_PRIMARY}
+        >
+          新規作業を登録する
+        </button>
+      </div>
+      <div
+        className="mt-4 flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="処理状態で絞り込み"
+      >
+        <span className="text-sm font-bold text-[var(--dim)]">絞り込み</span>
+        {filterButton(undefined, "全部")}
+        {WORK_CHANGE_STATUSES.map((st) => (
+          <span key={st}>{filterButton(st, st)}</span>
+        ))}
+      </div>
+      {listQuery.isPending ? (
+        <p className="mt-4 text-[15px] text-[var(--dim)]">読み込み中…</p>
+      ) : listQuery.error ? (
+        <div className="mt-4">
+          <Notice>
+            変更申請の読み込みに失敗しました。もう一度お試しください。
+            <span className="mt-1 block text-sm text-[var(--dim)]">
+              {String(listQuery.error)}
+            </span>
+          </Notice>
+        </div>
+      ) : listQuery.data.changes.length === 0 ? (
+        <p className="mt-4 text-[15px]">
+          {status
+            ? `「${status}」の変更申請はありません。`
+            : "変更申請はまだありません。"}
+        </p>
+      ) : (
+        <ul className="mt-4 divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+          {listQuery.data.changes.map((c) => (
+            <WorkChangeRow key={c.id} change={c} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// 個別の変更申請の画面。申請の内容と、履歴（work_change_events）を
+// 時系列で出す。申請中の申請はここから取り消せる。
+function WorkChangeDetailView({ changeId }: { changeId: number }) {
+  const queryClient = useQueryClient();
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const detailQuery = useQuery({
+    queryKey: ["getworkchange", changeId],
+    queryFn: async () => await api.getworkchange({ change_id: changeId }),
+  });
+  const cancelMutation = useMutation({
+    mutationFn: async () =>
+      await api.cancelworkchange({
+        change_id: changeId,
+        actor: WORK_CHANGE_APPLICANT,
+        reason: "",
+      }),
+    onError: (e) => setCancelError(e.message),
+    onSuccess: () => {
+      setConfirmingCancel(false);
+      setCancelError(null);
+      void queryClient.invalidateQueries({
+        queryKey: ["getworkchange", changeId],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["listworkchanges"] });
+    },
+  });
+
+  if (detailQuery.isPending) {
+    return <p className="text-[15px] text-[var(--dim)]">読み込み中…</p>;
+  }
+  if (detailQuery.error || !detailQuery.data) {
+    return (
+      <Notice>
+        変更申請の読み込みに失敗しました。
+        {detailQuery.error && (
+          <span className="mt-1 block text-sm text-[var(--dim)]">
+            {String(detailQuery.error)}
+          </span>
+        )}
+      </Notice>
+    );
+  }
+  const { change, events } = detailQuery.data;
+  const hasCompletion =
+    change.completion_content !== "" ||
+    change.completion_condition !== "" ||
+    change.completion_evidence !== "" ||
+    change.completion_method !== "";
+  return (
+    <div>
+      <h1 className="flex flex-wrap items-center gap-3 text-2xl font-bold">
+        {change.op}
+        <WorkChangeStatusBadge status={change.status} />
+      </h1>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => navigate("#/changes")}
+          className={BTN}
+        >
+          変更申請の一覧へ戻る
+        </button>
+        {change.registry_id && (
+          <button
+            type="button"
+            onClick={() => navigate(itemHref(change.registry_id as string))}
+            className={BTN}
+          >
+            対象の項目を見る
+          </button>
+        )}
+      </div>
+      {change.status === "反映済み" ? (
+        <div
+          className="mt-4 rounded-lg px-4 py-3 text-[15px] leading-relaxed"
+          style={{ background: "var(--ok-bg)", color: "var(--ok)" }}
+        >
+          <p className="font-bold">登録簿へ反映済みです。</p>
+          {change.applied_at && (
+            <p className="mt-1">反映日時：{formatInstant(change.applied_at)}</p>
+          )}
+          {change.applied_registry_id !== "" && (
+            <p className="mt-1">反映後の登録ID：{change.applied_registry_id}</p>
+          )}
+          {change.collation_result !== "" && (
+            <p className="mt-1">照合結果：{change.collation_result}</p>
+          )}
+        </div>
+      ) : change.status === "取消済み" ? (
+        <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[15px] leading-relaxed">
+          この申請は取り消し済みです。登録簿へは反映されていません。
+        </div>
+      ) : change.status === "競合" || change.status === "失敗" ? (
+        <div
+          className="mt-4 rounded-lg px-4 py-3 text-[15px] leading-relaxed"
+          style={{ background: "var(--warn-bg)", color: "var(--warn)" }}
+        >
+          <p className="font-bold">
+            {change.status === "競合" ? "競合の内容" : "失敗の内容"}
+          </p>
+          <p className="mt-1 whitespace-pre-line">
+            {change.failure_detail !== ""
+              ? change.failure_detail
+              : "内容は記録されていません。"}
+          </p>
+          <p className="mt-2">この申請は登録簿へ反映されていません。</p>
+        </div>
+      ) : (
+        <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[15px] leading-relaxed">
+          この申請はまだ登録簿へ反映されていません。項目の表示は申請前の内容のままです。
+        </div>
+      )}
+      <dl className="mt-4 space-y-3 text-[15px] leading-relaxed">
+        <DetailRow label="対象">
+          {change.registry_id ? (
+            <button
+              type="button"
+              onClick={() => navigate(itemHref(change.registry_id as string))}
+              className="min-h-0 underline"
+            >
+              登録ID：{change.registry_id}
+            </button>
+          ) : (
+            "新規作業（登録IDは反映のときに採番されます）"
+          )}
+        </DetailRow>
+        <DetailRow label="申請日時">
+          {formatInstant(change.submitted_at)}
+        </DetailRow>
+        <DetailRow label="申請者">{change.applicant}</DetailRow>
+        <DetailRow label="申請元">{change.source}</DetailRow>
+        <DetailRow label="変更内容">
+          <span className="whitespace-pre-line">{change.change_content}</span>
+        </DetailRow>
+        {change.reason !== "" && (
+          <DetailRow label="変更理由">
+            <span className="whitespace-pre-line">{change.reason}</span>
+          </DetailRow>
+        )}
+        {change.processing_started_at && (
+          <DetailRow label="処理開始日時">
+            {formatInstant(change.processing_started_at)}
+          </DetailRow>
+        )}
+      </dl>
+      {hasCompletion && (
+        <>
+          <SectionTitle>完了申請の内容</SectionTitle>
+          <dl className="space-y-3 text-[15px] leading-relaxed">
+            {change.completion_content !== "" && (
+              <DetailRow label="完了した内容">
+                <span className="whitespace-pre-line">
+                  {change.completion_content}
+                </span>
+              </DetailRow>
+            )}
+            {change.completion_condition !== "" && (
+              <DetailRow label="完了条件">
+                <span className="whitespace-pre-line">
+                  {change.completion_condition}
+                </span>
+              </DetailRow>
+            )}
+            {change.completion_evidence !== "" && (
+              <DetailRow label="確認に使える根拠">
+                <span className="whitespace-pre-line">
+                  {change.completion_evidence}
+                </span>
+              </DetailRow>
+            )}
+            {change.completion_method !== "" && (
+              <DetailRow label="確認方法">
+                <span className="whitespace-pre-line">
+                  {change.completion_method}
+                </span>
+              </DetailRow>
+            )}
+          </dl>
+        </>
+      )}
+      {change.status === "申請中" && (
+        <div className="mt-6">
+          {!confirmingCancel ? (
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmingCancel(true);
+                setCancelError(null);
+              }}
+              className={BTN}
+            >
+              この申請を取り消す
+            </button>
+          ) : (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+              <p className="text-[15px] font-bold">
+                この申請を取り消しますか。取り消すと登録簿へは反映されません。
+              </p>
+              {cancelError && (
+                <p className="mt-2 text-sm" style={{ color: "var(--warn)" }}>
+                  {cancelError}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => cancelMutation.mutate()}
+                  disabled={cancelMutation.isPending}
+                  className={BTN_PRIMARY}
+                >
+                  取り消す
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingCancel(false)}
+                  className={BTN}
+                >
+                  やめる
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      <section>
+        <SectionTitle>履歴</SectionTitle>
+        {events.length === 0 ? (
+          <p className="text-[15px] text-[var(--dim)]">履歴はまだありません。</p>
+        ) : (
+          <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface)]">
+            {events.map((ev) => (
+              <li key={ev.id} className="px-4 py-3">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                  <span className="text-[15px] font-bold">{ev.event_type}</span>
+                  <span className="text-sm text-[var(--dim)]">
+                    {formatInstant(ev.recorded_at)}
+                  </span>
+                  {ev.actor !== "" && (
+                    <span className="text-sm text-[var(--dim)]">
+                      {ev.actor}
+                    </span>
+                  )}
+                </div>
+                {ev.detail !== "" && (
+                  <p className="mt-1 text-[15px] leading-relaxed whitespace-pre-line">
+                    {ev.detail}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }
@@ -2564,6 +3767,57 @@ function ItemView({
           </div>
         </FoldSection>
       )}
+      {!isDecision && (
+        <FoldSection title="変更申請" defaultOpen>
+          <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
+            <p className="text-sm leading-relaxed text-[var(--dim)]">
+              変更は申請として送ります。申請が「反映済み」になるまでは、登録簿の内容は変わりません。
+            </p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => navigate(workApplyHref(item.id, "edit"))}
+                className={BTN_PRIMARY}
+              >
+                変更申請を作成する
+              </button>
+              {item.state !== "完了" && (
+                <button
+                  type="button"
+                  onClick={() => navigate(workApplyHref(item.id, "complete"))}
+                  className={BTN}
+                >
+                  完了申請を作成する
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate(workApplyHref(item.id, "cancel"))}
+                className={BTN}
+              >
+                作業の取消・統合を申請する
+              </button>
+              {item.state === "完了" && (
+                <button
+                  type="button"
+                  onClick={() => navigate(workApplyHref(item.id, "reopen"))}
+                  className={BTN}
+                >
+                  完了した作業の再開を申請する
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => navigate("#/changes")}
+                className={BTN_LINK}
+              >
+                変更申請の一覧を見る
+              </button>
+            </div>
+            <ItemWorkChanges itemId={item.id} />
+          </div>
+        </FoldSection>
+      )}
     </div>
   );
 }
@@ -2831,6 +4085,18 @@ export function App() {
               />
             ) : route.view === "item" ? (
               <ItemView itemsData={itemsQuery.data} id={route.id} home={home} />
+            ) : route.view === "worknew" ? (
+              <NewWorkView itemsData={itemsQuery.data} />
+            ) : route.view === "workapply" ? (
+              <WorkApplyView
+                itemsData={itemsQuery.data}
+                id={route.id}
+                mode={route.mode}
+              />
+            ) : route.view === "workchanges" ? (
+              <WorkChangesView query={route.query} />
+            ) : route.view === "workchange" ? (
+              <WorkChangeDetailView changeId={route.id} />
             ) : (
               <SearchView q={route.q} />
             )
