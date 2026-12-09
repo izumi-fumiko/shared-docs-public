@@ -8,6 +8,9 @@
 //                             （作業: list/task/gantt、生活: today/reading/
 //                              shopping/stores、記録: list/memo、
 //                              決裁: swipe/button/past でタブを指定）
+//   #/category/決裁事項/button?f=choice    ボタン画面を状態「選択待ち」で絞り込み
+//   #/category/決裁事項/button?f=question  ボタン画面を状態「質問中」で絞り込み
+//                             （?f= 無しは全部。絞り込みもハッシュに持つ）
 //   #/search?q=<語>           検索結果
 //   #/item/<id>               項目の画面
 // 戻る操作と再読み込みで同じ場所に戻れる。
@@ -21,7 +24,8 @@
 // 項目の一覧）は画面に出さない。確認は操作の戻り値や記録で行う。
 // 画面に出すのは判断に使う分（件数と内訳、題名、判断点、推奨と根拠、
 // 選択肢、今日の予定と状態、記録へのリンク等）だけ。文字数の表示は
-// 上限を超えた欄にだけ出す。
+// 上限を超えた欄にだけ出す。項目の状態は判断に使う情報として、
+// 状態ごとに色分けした印（StateBadge）でカードと項目画面に出す。
 //
 // 項目画面は区分（何の作業か／決めること／選択肢／推奨と根拠／前提情報／
 // 経緯／入力欄）に分け、各区分を見出しで開閉できる形にする。文面は
@@ -61,7 +65,7 @@ function limitInfoOf(home: HomeResponse): LimitInfo {
 
 type Route =
   | { view: "home" }
-  | { view: "category"; key: string; sub?: string }
+  | { view: "category"; key: string; sub?: string; query: string }
   | { view: "search"; q: string }
   | { view: "item"; id: string };
 
@@ -103,7 +107,7 @@ function parseRoute(hashValue?: string): Route {
         sub = rawSub;
       }
     }
-    return { view: "category", key, sub };
+    return { view: "category", key, sub, query };
   }
   if (path.startsWith("/item/")) {
     const id = path.slice("/item/".length);
@@ -177,7 +181,13 @@ const LIFE_SUBS: SubTab[] = [
   { id: "reading", label: "読書管理", slug: "du-shu-guan-li" },
   { id: "shopping", label: "買い物メモ", slug: "mai-iwu-memo" },
   { id: "stores", label: "近隣店舗", slug: "jin-lin-dian-pu-noying-ye-zhuang-tai" },
+  { id: "vault", label: "保管庫閲覧" },
 ];
+
+// 保管庫のスマホ閲覧ページ（泉さんのPC側の閲覧専用ページ、Tailscale経由）。
+// 泉さんがブックマークを忘れても管理目次から辿れるよう、生活の情報の
+// 切り替えに置く。URLは泉さんの指示のまま。
+const VAULT_VIEW_URL = "http://[接続先アドレスのため伏せ字]:8790/";
 
 const RECORD_SUBS: SubTab[] = [
   { id: "list", label: "記録項目の一覧" },
@@ -195,6 +205,24 @@ function spaceUrl(slug: string): string {
 
 function itemHref(id: string): string {
   return `#/item/${encodeURIComponent(id)}`;
+}
+
+// 検索索引の記録（proc:）を開くリンク。組み立てはサーバー側の
+// buildRecordUrl と同じ形（記録パスから obsidian:// のリンクを作る）。
+// パスが空、または VM: で始まる場合はリンクを作らない（空文字を返す）。
+function recordLinkFromPath(recordPath: string): string {
+  if (!recordPath) return "";
+  if (recordPath.startsWith("VM:")) return "";
+  const normalized = recordPath.replace(/\\/g, "/");
+  const withoutExt = normalized.endsWith(".md")
+    ? normalized.slice(0, -3)
+    : normalized;
+  const encodedFile = withoutExt
+    .split("/")
+    .map((seg) => encodeURIComponent(seg))
+    .join("/");
+  const encodedVault = encodeURIComponent("[保管庫名のため伏せ字]");
+  return `obsidian://open?vault=${encodedVault}&file=${encodedFile}`;
 }
 
 // チャットへの移動は名簿スペースのロジックを流用する。
@@ -227,6 +255,63 @@ const DECISION_OPEN_STATES = ["承認待ち", "選択待ち", "質問中"];
 
 // 決裁事項のタブ。URL ハッシュの末尾（#/category/決裁事項/<tab>）でも指定する。
 type DecisionTab = "swipe" | "button" | "past";
+
+// ボタン画面の状態での絞り込み。URL ハッシュの ?f= で指定する
+// （choice = 選択待ち、question = 質問中、all = 全部 = ?f= 無し）。
+type ButtonFilter = "choice" | "question" | "all";
+
+function buttonFilterHref(key: string, filter: ButtonFilter): string {
+  const base = categoryHref(key, "button");
+  return filter === "all" ? base : `${base}?f=${filter}`;
+}
+
+// 項目の状態の印。状態は泉さんが判断に使う情報なので、言葉そのままに
+// 色分けして出す。色の分け方: 承認待ち・選択待ち・質問中は判断待ちの
+// 目立つ色、進行中・作業中は進んでいる色、待ちは止まっている色、
+// 決済済み・完了は終わった色、それ以外（未着手など）は中立の色。
+// 同じ状態は常に同じ色にする。
+function stateBadgeColors(state: string): { color: string; background: string } {
+  switch (state) {
+    case "承認待ち":
+    case "選択待ち":
+    case "質問中":
+      return {
+        color: "var(--state-pending)",
+        background: "var(--state-pending-bg)",
+      };
+    case "進行中":
+    case "作業中":
+      return {
+        color: "var(--state-active)",
+        background: "var(--state-active-bg)",
+      };
+    case "待ち":
+      return {
+        color: "var(--state-waiting)",
+        background: "var(--state-waiting-bg)",
+      };
+    case "決済済み":
+    case "完了":
+      return { color: "var(--state-done)", background: "var(--state-done-bg)" };
+    default:
+      return {
+        color: "var(--state-neutral)",
+        background: "var(--state-neutral-bg)",
+      };
+  }
+}
+
+function StateBadge({ state }: { state: string }) {
+  const colors = stateBadgeColors(state);
+  return (
+    <span
+      className="inline-block shrink-0 rounded px-2 py-0.5 text-xs font-bold whitespace-nowrap"
+      style={{ background: colors.background, color: colors.color }}
+    >
+      {state}
+    </span>
+  );
+}
 
 type SortKey = "registered" | "deadline" | "updated" | "completed";
 
@@ -567,6 +652,9 @@ function HomeView({ home }: { home: HomeResponse }) {
   const decisionKey = data ? findCategory(data, "決裁事項")?.key : undefined;
   const decisionHref = (tab: "swipe" | "button" | "past") =>
     decisionKey ? categoryHref(decisionKey, tab) : undefined;
+  // 選択待ち・質問中のカードは、ボタン画面をその状態だけで絞り込んで開く。
+  const decisionButtonHref = (filter: ButtonFilter) =>
+    decisionKey ? buttonFilterHref(decisionKey, filter) : undefined;
   return (
     <div>
       {!home.imported || !data ? (
@@ -589,12 +677,12 @@ function HomeView({ home }: { home: HomeResponse }) {
               <BigCount
                 label="選択待ち"
                 value={data.decision.choice}
-                href={decisionHref("button")}
+                href={decisionButtonHref("choice")}
               />
               <BigCount
                 label="質問中"
                 value={data.decision.question}
-                href={decisionHref("button")}
+                href={decisionButtonHref("question")}
               />
               <BigCount label="進行中" value={data.decision.doing} />
               <BigCount label="待ち" value={data.decision.waiting} />
@@ -726,6 +814,33 @@ function ExternalSpacePanel({
           新しいタブで開きます。タブを閉じると管理目次に戻ります。
         </span>
       </div>
+    </div>
+  );
+}
+
+// 保管庫閲覧: 泉さんのPC側の閲覧専用ページへの外部リンク。
+// Tailscale経由のアドレスのため、PCが起動しTailscaleに接続している
+// 間だけ開ける。その制限をリンクの近くに短く書く。
+function VaultViewPanel() {
+  return (
+    <div className="mt-4 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
+      <p className="text-[15px] leading-relaxed">
+        保管庫のスマホ閲覧ページを開きます。
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <a
+          href={VAULT_VIEW_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-md bg-[var(--accent)] px-4 py-2 text-[15px] font-bold text-[var(--on-accent)]"
+        >
+          保管庫閲覧を開く
+        </a>
+        <span className="text-sm text-[var(--dim)]">新しいタブで開きます。</span>
+      </div>
+      <p className="mt-3 text-sm text-[var(--dim)]">
+        PCが起動しTailscaleに接続している間だけ開けます。
+      </p>
     </div>
   );
 }
@@ -873,11 +988,13 @@ function CategoryView({
   home,
   routeKey,
   sub,
+  query,
   itemsData,
 }: {
   home: HomeResponse;
   routeKey: string;
   sub?: string;
+  query: string;
   itemsData: ItemsResponse | undefined;
 }) {
   const data = home.data;
@@ -902,7 +1019,18 @@ function CategoryView({
   if (cat.label === "決裁事項") {
     const urlTab: DecisionTab | undefined =
       sub === "swipe" || sub === "button" || sub === "past" ? sub : undefined;
-    return <DecisionView home={home} itemsData={itemsData} urlTab={urlTab} />;
+    // ボタン画面の絞り込みは ?f= で指定する。指定が無い場合は全部。
+    const f = new URLSearchParams(query).get("f");
+    const urlFilter: ButtonFilter =
+      f === "choice" ? "choice" : f === "question" ? "question" : "all";
+    return (
+      <DecisionView
+        home={home}
+        itemsData={itemsData}
+        urlTab={urlTab}
+        urlFilter={urlFilter}
+      />
+    );
   }
   if (cat.label === "進行中の作業") {
     const active = WORK_SUBS.some((s) => s.id === sub) ? (sub as string) : "list";
@@ -955,6 +1083,8 @@ function CategoryView({
         <SubTabs categoryKey={cat.key} subs={LIFE_SUBS} active={active} />
         {active === "today" ? (
           <TodayBlock home={home} />
+        ) : active === "vault" ? (
+          <VaultViewPanel />
         ) : activeSub?.slug ? (
           <ExternalSpacePanel slug={activeSub.slug} label={activeSub.label} />
         ) : null}
@@ -1112,8 +1242,9 @@ function CardBody({ item, limitInfo }: { item: Item; limitInfo?: LimitInfo }) {
         )}
         <div className="flex gap-2">
           <dt className="shrink-0 font-bold text-[var(--dim)]">状態</dt>
-          <dd>
-            {item.state}（担当：{item.assignee}）
+          <dd className="flex flex-wrap items-center gap-2">
+            <StateBadge state={item.state} />
+            <span>担当：{item.assignee}</span>
           </dd>
         </div>
       </dl>
@@ -1655,9 +1786,11 @@ function SwipeView({
 function ButtonListView({
   items,
   limitInfo,
+  emptyMessage,
 }: {
   items: Item[];
   limitInfo?: LimitInfo;
+  emptyMessage?: string;
 }) {
   const [actedIds, setActedIds] = useState<Set<string>>(new Set());
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
@@ -1686,7 +1819,7 @@ function ButtonListView({
   return (
     <div className="mt-3">
       {visible.length === 0 ? (
-        <p className="text-[15px]">項目はありません。</p>
+        <p className="text-[15px]">{emptyMessage ?? "項目はありません。"}</p>
       ) : (
         <ul className="space-y-3">
           {visible.map((item) => (
@@ -1716,10 +1849,12 @@ function DecisionView({
   home,
   itemsData,
   urlTab,
+  urlFilter,
 }: {
   home: HomeResponse;
   itemsData: ItemsResponse | undefined;
   urlTab?: DecisionTab;
+  urlFilter: ButtonFilter;
 }) {
   const [tabChoice, setTabChoice] = useState<DecisionTab | null>(null);
   const [sort, setSort] = useState<SortKey>("registered");
@@ -1739,6 +1874,12 @@ function DecisionView({
     setTabChoice(t);
     const target = categoryHref(cat?.key ?? "決裁事項", t);
     navigate(target);
+  };
+
+  // 絞り込みを切り替えたら URL も対応する値に更新する（ボタン画面の
+  // URL になるため、タブもボタンに揃う）。全部は ?f= 無しの形にする。
+  const handleFilterSelect = (f: ButtonFilter) => {
+    navigate(buttonFilterHref(cat?.key ?? "決裁事項", f));
   };
 
   return (
@@ -1763,6 +1904,8 @@ function DecisionView({
           urlTab={urlTab}
           tabChoice={tabChoice}
           onTabSelect={handleTabSelect}
+          buttonFilter={urlFilter}
+          onFilterSelect={handleFilterSelect}
           sort={sort}
           setSort={setSort}
           limitInfo={limitInfoOf(home)}
@@ -1777,6 +1920,8 @@ function DecisionBody({
   urlTab,
   tabChoice,
   onTabSelect,
+  buttonFilter,
+  onFilterSelect,
   sort,
   setSort,
   limitInfo,
@@ -1785,6 +1930,8 @@ function DecisionBody({
   urlTab?: DecisionTab;
   tabChoice: DecisionTab | null;
   onTabSelect: (t: DecisionTab) => void;
+  buttonFilter: ButtonFilter;
+  onFilterSelect: (f: ButtonFilter) => void;
   sort: SortKey;
   setSort: (s: SortKey) => void;
   limitInfo: LimitInfo;
@@ -1804,6 +1951,14 @@ function DecisionBody({
     ),
     sort,
   );
+  // ボタン画面の中での状態の絞り込み。対象（選択待ちと質問中）の中で、
+  // 選択した状態だけを出す。元データの状態や中分類は書き換えない。
+  const filteredButtonItems =
+    buttonFilter === "choice"
+      ? buttonItems.filter((i) => i.state === "選択待ち")
+      : buttonFilter === "question"
+        ? buttonItems.filter((i) => i.state === "質問中")
+        : buttonItems;
   const pastItems = sortItems(
     itemsData.items.filter(
       (i) =>
@@ -1834,6 +1989,47 @@ function DecisionBody({
     </button>
   );
 
+  // 状態の絞り込みの切り替え。選ばれているものは、対応する状態の色で
+  // 塗って枠もその色にし、色の点も付けて、現在の絞り込みが分かる形にする。
+  const filterButton = (
+    key: ButtonFilter,
+    label: string,
+    stateWord?: string,
+  ) => {
+    const selected = buttonFilter === key;
+    const colors = stateWord ? stateBadgeColors(stateWord) : undefined;
+    return (
+      <button
+        type="button"
+        aria-pressed={selected}
+        onClick={() => onFilterSelect(key)}
+        className="flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-bold"
+        style={
+          selected
+            ? {
+                background: colors?.background ?? "var(--band)",
+                color: colors?.color ?? "var(--band-text)",
+                border: `2px solid ${colors?.color ?? "var(--band)"}`,
+              }
+            : {
+                background: "var(--surface)",
+                color: "var(--text)",
+                border: "2px solid var(--border)",
+              }
+        }
+      >
+        {colors && (
+          <span
+            aria-hidden="true"
+            className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
+            style={{ background: colors.color }}
+          />
+        )}
+        {label}
+      </button>
+    );
+  };
+
   return (
     <div>
       {recommended.length > 0 && (
@@ -1863,7 +2059,29 @@ function DecisionBody({
       </div>
       {tab === "swipe" && <SwipeView items={swipeItems} limitInfo={limitInfo} />}
       {tab === "button" && (
-        <ButtonListView items={buttonItems} limitInfo={limitInfo} />
+        <>
+          <div
+            className="mt-4 flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="状態で絞り込み"
+          >
+            <span className="text-sm font-bold text-[var(--dim)]">絞り込み</span>
+            {filterButton("choice", "選択待ち", "選択待ち")}
+            {filterButton("question", "質問中", "質問中")}
+            {filterButton("all", "全部")}
+          </div>
+          <ButtonListView
+            items={filteredButtonItems}
+            limitInfo={limitInfo}
+            emptyMessage={
+              buttonFilter === "choice"
+                ? "選択待ちの項目はありません。"
+                : buttonFilter === "question"
+                  ? "質問中の項目はありません。"
+                  : undefined
+            }
+          />
+        </>
       )}
       {tab === "past" &&
         (pastItems.length === 0 ? (
@@ -1910,8 +2128,9 @@ function WorkCard({ item }: { item: Item }) {
       <dl className="mt-2 space-y-1 text-sm">
         <div className="flex gap-2">
           <dt className="shrink-0 font-bold text-[var(--dim)]">状態</dt>
-          <dd>
-            {item.state}（担当：{item.assignee}）
+          <dd className="flex flex-wrap items-center gap-2">
+            <StateBadge state={item.state} />
+            <span>担当：{item.assignee}</span>
           </dd>
         </div>
         {item.waiting_on !== "" && (
@@ -2133,7 +2352,10 @@ function ItemView({
       : `${item.title}に関する${item.kind}の項目です。${item.category}に分類され、現在の状態は${item.state}、担当は${item.assignee}です。`;
   return (
     <div>
-      <h1 className="text-2xl font-bold">{item.title}</h1>
+      <h1 className="flex flex-wrap items-center gap-3 text-2xl font-bold">
+        {item.title}
+        <StateBadge state={item.state} />
+      </h1>
       <p className="mt-1 text-sm text-[var(--dim)]">
         登録ID：{item.id}　分類：{item.category}／{item.subcategory}
       </p>
@@ -2148,7 +2370,9 @@ function ItemView({
         </p>
       )}
       <dl className="mt-4 space-y-2 text-[15px]">
-        <DetailRow label="状態">{item.state}</DetailRow>
+        <DetailRow label="状態">
+          <StateBadge state={item.state} />
+        </DetailRow>
         <DetailRow label="担当">{item.assignee}</DetailRow>
         {item.waiting_on !== "" && (
           <DetailRow label="待ちの相手">{item.waiting_on}</DetailRow>
@@ -2303,19 +2527,54 @@ function Highlight({ text, q }: { text: string; q: string }) {
 }
 
 function SearchResultRow({ item, q }: { item: SearchResultItem; q: string }) {
+  // 行全体を選べるボタンにする。移動先は登録IDの種類で分ける:
+  // - R で始まる登録簿の項目は項目画面（#/item/<登録ID>）へ。
+  // - proc: で始まる記録は記録へのリンク（obsidian://）を新しいタブで
+  //   開く。パスが無い記録は「記録と手順」の記録項目の一覧へ。
+  // - chat: で始まるチャット名は「チャットの状態」の画面へ。
+  // 画面内の移動は navigate（ハッシュ同期）を使うため、戻る操作で
+  // 検索結果（#/search?q=…）へ戻れる。
+  const onSelect = () => {
+    if (item.id.startsWith("chat:")) {
+      navigate(categoryHref("チャットの状態"));
+      return;
+    }
+    if (item.id.startsWith("proc:")) {
+      const url = recordLinkFromPath(item.path);
+      if (url) {
+        window.open(url, "_blank", "noreferrer");
+      } else {
+        navigate(categoryHref("記録と手順", "list"));
+      }
+      return;
+    }
+    navigate(itemHref(item.id));
+  };
   return (
-    <li className="px-4 py-3">
-      <p className="text-[15px] font-semibold">
-        <Highlight text={item.title} q={q} />
-      </p>
-      <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
-        <Highlight text={item.excerpt} q={q} />
-      </p>
-      <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--dim)]">
-        <span>登録ID：{item.id}</span>
-        {item.category && <span>分類：{item.category}</span>}
-        {item.state && <span>状態：{item.state}</span>}
-      </p>
+    <li>
+      <button
+        type="button"
+        onClick={onSelect}
+        aria-label={`${item.title}を開く`}
+        className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left hover:bg-[var(--bg)]"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-semibold">
+            <Highlight text={item.title} q={q} />
+          </span>
+          <span className="mt-1 block text-sm leading-relaxed text-[var(--dim)]">
+            <Highlight text={item.excerpt} q={q} />
+          </span>
+          <span className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--dim)]">
+            <span>登録ID：{item.id}</span>
+            {item.category && <span>分類：{item.category}</span>}
+            {item.state && <span>状態：{item.state}</span>}
+          </span>
+        </span>
+        <span aria-hidden="true" className="shrink-0 text-lg text-[var(--dim)]">
+          ›
+        </span>
+      </button>
     </li>
   );
 }
@@ -2510,6 +2769,7 @@ export function App() {
                 home={home}
                 routeKey={route.key}
                 sub={route.sub}
+                query={route.query}
                 itemsData={itemsQuery.data}
               />
             ) : route.view === "item" ? (

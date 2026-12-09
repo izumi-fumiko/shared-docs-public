@@ -1,0 +1,9 @@
+{
+  "description": "管理目次スペース。決裁事項、進行中の作業、チャットの状態、記録と手順、生活の情報を1つのメニューで切り替え、入口で件数と停滞項目と今日の予定と照合の結果を見て、記録の本文まで検索できる。",
+  "entry": "client/dist/index.html",
+  "managedCronJobs": [],
+  "name": "管理目次",
+  "platformVersion": 33,
+  "runtime": "typescript",
+  "slug": "guan-li-mu-ci"
+}

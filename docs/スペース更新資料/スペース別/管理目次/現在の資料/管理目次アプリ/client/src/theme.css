@@ -43,6 +43,19 @@
   --warn-bg: #fdf0ec;
   --ok: #2e7d4f;
   --ok-bg: #edf5f0;
+  /* 項目の状態の印の色。pending=判断待ち（承認待ち・選択待ち・質問中）、
+     active=進んでいる（進行中・作業中）、waiting=止まっている（待ち）、
+     done=終わった（決済済み・完了）、neutral=その他（未着手など）。 */
+  --state-pending: #b45309;
+  --state-pending-bg: #fdf0da;
+  --state-active: #1d6fb8;
+  --state-active-bg: #e6f1fa;
+  --state-waiting: #6a4fc3;
+  --state-waiting-bg: #efeafb;
+  --state-done: #2e7d4f;
+  --state-done-bg: #edf5f0;
+  --state-neutral: #5c5f66;
+  --state-neutral-bg: #eeeeec;
   --radius: 12px;
   --space-surface: var(--surface);
   --space-surface-alt: var(--surface);
@@ -66,6 +79,16 @@
     --warn-bg: #3a1d16;
     --ok: #6fce97;
     --ok-bg: #173325;
+    --state-pending: #f2b04e;
+    --state-pending-bg: #3d2c10;
+    --state-active: #6db3e8;
+    --state-active-bg: #16334a;
+    --state-waiting: #b39df0;
+    --state-waiting-bg: #2e2450;
+    --state-done: #6fce97;
+    --state-done-bg: #173325;
+    --state-neutral: #a3a7ad;
+    --state-neutral-bg: #26262a;
   }
 }
 
