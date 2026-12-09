@@ -39,6 +39,7 @@ import {
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
+  type TouchEvent as ReactTouchEvent,
 } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, type ApiRequest, type ApiResponse } from "./api";
@@ -1544,8 +1545,16 @@ function SwipeView({
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState<string | null>(null);
   const [dragX, setDragX] = useState(0);
-  const dragRef = useRef<{ startX: number; active: boolean }>({
+  // 下スワイプで表示だけを送った項目。決裁の記録はせず、doneIds とは別に持つ。
+  const [skippedIds, setSkippedIds] = useState<Set<string>>(new Set());
+  const dragRef = useRef<{ startX: number; startY: number; active: boolean }>({
     startX: 0,
+    startY: 0,
+    active: false,
+  });
+  const touchRef = useRef<{ startX: number; startY: number; active: boolean }>({
+    startX: 0,
+    startY: 0,
     active: false,
   });
   const timerRef = useRef<number | null>(null);
@@ -1564,8 +1573,18 @@ function SwipeView({
     };
   }, []);
 
-  const current = items.find((i) => !doneIds.has(i.id));
+  const current = items.find(
+    (i) => !doneIds.has(i.id) && !skippedIds.has(i.id),
+  );
   const currentIndex = current ? items.indexOf(current) : items.length;
+
+  // 下スワイプ: 表示するカードを次の項目へ送るだけ。決裁は記録しない。
+  // 最後の項目では何もしない（先頭へは戻らない）。
+  const skipItem = (item: Item) => {
+    if (items.indexOf(item) >= items.length - 1) return;
+    setSkippedIds((prev) => new Set(prev).add(item.id));
+    setDragX(0);
+  };
 
   const advance = (item: Item, decisionId: number, op: string) => {
     setDoneIds((prev) => new Set(prev).add(item.id));
@@ -1626,7 +1645,7 @@ function SwipeView({
 
   const onPointerDown = (e: ReactPointerEvent) => {
     if (showReason) return;
-    dragRef.current = { startX: e.clientX, active: true };
+    dragRef.current = { startX: e.clientX, startY: e.clientY, active: true };
   };
   const onPointerMove = (e: ReactPointerEvent) => {
     if (!dragRef.current.active) return;
@@ -1636,13 +1655,36 @@ function SwipeView({
     if (!dragRef.current.active) return;
     dragRef.current.active = false;
     const dx = e.clientX - dragRef.current.startX;
-    if (dx >= 90) {
+    const dy = e.clientY - dragRef.current.startY;
+    if (dy >= 90 && dy > Math.abs(dx)) {
+      skipItem(item);
+    } else if (dx >= 90) {
       doAdvance(item);
     } else if (dx <= -90) {
       setShowReason(true);
       setDragX(0);
     } else {
       setDragX(0);
+    }
+  };
+
+  // タッチでは縦方向の操作はブラウザ側のスクロールに取られて
+  // pointercancel になるため、下スワイプはタッチ操作でも判定する。
+  const onTouchStart = (e: ReactTouchEvent) => {
+    if (showReason) return;
+    const t = e.touches[0];
+    if (!t) return;
+    touchRef.current = { startX: t.clientX, startY: t.clientY, active: true };
+  };
+  const onTouchEnd = (item: Item) => (e: ReactTouchEvent) => {
+    if (!touchRef.current.active) return;
+    touchRef.current.active = false;
+    const t = e.changedTouches[0];
+    if (!t) return;
+    const dx = t.clientX - touchRef.current.startX;
+    const dy = t.clientY - touchRef.current.startY;
+    if (dy >= 90 && dy > Math.abs(dx)) {
+      skipItem(item);
     }
   };
 
@@ -1653,7 +1695,7 @@ function SwipeView({
   return (
     <div className="mt-3">
       <p className="text-sm text-[var(--dim)]">
-        右へスワイプ：進める／左へスワイプ：改善を求める（理由の入力欄が開きます）
+        右へスワイプ：進める／左へスワイプ：改善を求める（理由の入力欄が開きます）／下へスワイプ：次の項目へ
       </p>
       {current ? (
         <div className="mt-3">
@@ -1666,6 +1708,8 @@ function SwipeView({
               dragRef.current.active = false;
               setDragX(0);
             }}
+            onTouchStart={onTouchStart}
+            onTouchEnd={onTouchEnd(current)}
             style={{ transform: `translateX(${dragX}px)`, touchAction: "pan-y" }}
             className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4 select-none"
           >
