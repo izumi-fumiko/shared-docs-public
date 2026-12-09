@@ -195,6 +195,15 @@ const itemSchema = z.object({
   prerequisites: z.string().default(""),
   history: z.string().default(""),
   recommended_option: z.string().default(""),
+  // Classification and display fields （主体 / 性質 / 表示方法 / 表示
+  // 開始日 / 次回確認日 / 親タスクID）. Payloads generated before these
+  // fields existed do not carry them, so they default to empty.
+  responsibility: z.string().default(""),
+  task_nature: z.string().default(""),
+  display_policy: z.string().default(""),
+  display_from: z.string().default(""),
+  review_at: z.string().default(""),
+  parent_item_id: z.string().default(""),
 });
 
 const decisionRecordSchema = z.object({
@@ -222,10 +231,53 @@ const workChangeOpSchema = z.enum([
   "状態の変更",
   "待ちの相手の変更",
   "期限の変更",
+  "分類と表示の変更",
   "完了申請",
   "作業の取消・統合",
   "完了した作業の再開",
 ]);
+
+// Allowed values for the classification fields carried by
+// submitworkchange. The empty string means "reset to unset"; an absent
+// input means "this request does not change the field".
+const responsibilityValues: readonly string[] = [
+  "self",
+  "external",
+  "shared",
+  "",
+];
+const taskNatureValues: readonly string[] = [
+  "regular",
+  "long_term",
+  "recurring",
+  "reference",
+  "",
+];
+const displayPolicyValues: readonly string[] = [
+  "normal",
+  "before_deadline",
+  "on_review_date",
+  "dedicated_only",
+  "",
+];
+
+// display_from / review_at accept an empty string or a real calendar
+// date in YYYY-MM-DD form.
+function isDateOrEmpty(value: string): boolean {
+  if (value === "") return true;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
 
 const workChangeStatusSchema = z.enum([
   "申請中",
@@ -262,6 +314,14 @@ const workChangeSchema = z.object({
   completion_condition: z.string(),
   completion_evidence: z.string(),
   completion_method: z.string(),
+  // Requested new values of the classification and display fields.
+  // null = this request does not change the field; "" = reset to unset.
+  new_responsibility: z.string().nullable(),
+  new_task_nature: z.string().nullable(),
+  new_display_policy: z.string().nullable(),
+  new_display_from: z.string().nullable(),
+  new_review_at: z.string().nullable(),
+  new_parent_item_id: z.string().nullable(),
 });
 
 const workChangeEventSchema = z.object({
@@ -305,6 +365,12 @@ function rowToWorkChange(
     completion_condition: row.completionCondition,
     completion_evidence: row.completionEvidence,
     completion_method: row.completionMethod,
+    new_responsibility: row.newResponsibility,
+    new_task_nature: row.newTaskNature,
+    new_display_policy: row.newDisplayPolicy,
+    new_display_from: row.newDisplayFrom,
+    new_review_at: row.newReviewAt,
+    new_parent_item_id: row.newParentItemId,
   };
 }
 
@@ -382,7 +448,7 @@ function buildRecordUrl(recordPath: string, recordUrl: string): string {
     .split("/")
     .map((seg) => encodeURIComponent(seg))
     .join("/");
-  const encodedVault = encodeURIComponent("[保管庫名のため伏せ字]");
+  const encodedVault = encodeURIComponent("メイン保管庫");
   return `obsidian://open?vault=${encodedVault}&file=${encodedFile}`;
 }
 
@@ -412,6 +478,12 @@ function rowToItem(row: ItemRow): z.infer<typeof itemSchema> {
     prerequisites: row.prerequisites,
     history: row.history,
     recommended_option: row.recommendedOption,
+    responsibility: row.responsibility,
+    task_nature: row.taskNature,
+    display_policy: row.displayPolicy,
+    display_from: row.displayFrom,
+    review_at: row.reviewAt,
+    parent_item_id: row.parentItemId,
   };
 }
 
@@ -500,6 +572,12 @@ function itemInsertValues(d: z.infer<typeof itemSchema>): ItemInsertValues {
     prerequisites: d.prerequisites,
     history: d.history,
     recommendedOption: d.recommended_option,
+    responsibility: d.responsibility,
+    taskNature: d.task_nature,
+    displayPolicy: d.display_policy,
+    displayFrom: d.display_from,
+    reviewAt: d.review_at,
+    parentItemId: d.parent_item_id,
   };
 }
 
@@ -531,6 +609,12 @@ function previousItemInsertValues(row: ItemRow): ItemInsertValues {
     prerequisites: row.prerequisites,
     history: row.history,
     recommendedOption: row.recommendedOption,
+    responsibility: row.responsibility,
+    taskNature: row.taskNature,
+    displayPolicy: row.displayPolicy,
+    displayFrom: row.displayFrom,
+    reviewAt: row.reviewAt,
+    parentItemId: row.parentItemId,
   };
 }
 
@@ -687,7 +771,7 @@ export const Actions = {
 
   importitems: defineAction({
     description:
-      "項目データ（決裁・作業・記録・生活の情報の項目一覧）を受け取り、以前の項目データと置き換えて保存する。決裁の記録は消さない。項目には任意で summary（何の作業か）・prerequisites（前提情報）・history（経緯）・recommended_option（推奨する選択肢の記号）を持てる（無い場合は空になる）。判断点・推奨と根拠・選択肢が文字数の上限を超える項目は受け付けず、前の項目データのその項目を保持し（前に無い項目は入れない）、受け付けなかった項目の一覧を返す。",
+      "項目データ（決裁・作業・記録・生活の情報の項目一覧）を受け取り、以前の項目データと置き換えて保存する。決裁の記録は消さない。項目には任意で summary（何の作業か）・prerequisites（前提情報）・history（経緯）・recommended_option（推奨する選択肢の記号）と、分類と表示の項目 responsibility（主体）・task_nature（性質）・display_policy（表示方法）・display_from（表示開始日）・review_at（次回確認日）・parent_item_id（親タスクID）を持てる（無い場合は空になる）。判断点・推奨と根拠・選択肢が文字数の上限を超える項目は受け付けず、前の項目データのその項目を保持し（前に無い項目は入れない）、受け付けなかった項目の一覧を返す。",
     request: z.object({
       generated_at: z.string(),
       items: z.array(itemSchema),
@@ -807,6 +891,12 @@ export const Actions = {
             prerequisites: d.prerequisites,
             history: d.history,
             recommendedOption: d.recommended_option,
+            responsibility: d.responsibility,
+            taskNature: d.task_nature,
+            displayPolicy: d.display_policy,
+            displayFrom: d.display_from,
+            reviewAt: d.review_at,
+            parentItemId: d.parent_item_id,
           }),
       );
 
@@ -973,11 +1063,14 @@ export const Actions = {
 
   listitems: defineAction({
     description:
-      "保存済みの項目を大分類・中分類・状態で引いて返す。絞り込みは任意で、返る項目は importitems の項目の形のまま、登録順。",
+      "保存済みの項目を大分類・中分類・状態と、分類と表示の項目（主体・性質・表示方法）で引いて返す。絞り込みは任意で、返る項目は importitems の項目の形のまま、登録順。",
     request: z.object({
       category: z.string().optional(),
       subcategory: z.string().optional(),
       state: z.string().optional(),
+      responsibility: z.string().optional(),
+      task_nature: z.string().optional(),
+      display_policy: z.string().optional(),
     }),
     response: z.object({
       imported: z.boolean(),
@@ -1001,6 +1094,15 @@ export const Actions = {
       }
       if (args.state !== undefined) {
         conditions.push(eq(schema.items.state, args.state));
+      }
+      if (args.responsibility !== undefined) {
+        conditions.push(eq(schema.items.responsibility, args.responsibility));
+      }
+      if (args.task_nature !== undefined) {
+        conditions.push(eq(schema.items.taskNature, args.task_nature));
+      }
+      if (args.display_policy !== undefined) {
+        conditions.push(eq(schema.items.displayPolicy, args.display_policy));
       }
       const base = db.select().from(schema.items);
       const rows = await (conditions.length > 0
@@ -1143,7 +1245,7 @@ export const Actions = {
 
   submitworkchange: defineAction({
     description:
-      "通常作業の変更申請を登録する。対象は登録IDで指定し（新規作業の登録では指定しない。登録IDの採番は申請側では行わない）、申請時点の対象項目の更新日時を照合用情報として記録する。決裁の項目への申請、存在しない登録ID、必須情報の欠落、不正な状態変更は拒否する。申請だけでは項目データ（items）は変更しない。完了申請では完了した内容・完了条件・確認に使える根拠・確認方法が必須。",
+      "通常作業の変更申請を登録する。対象は登録IDで指定し（新規作業の登録では指定しない。登録IDの採番は申請側では行わない）、申請時点の対象項目の更新日時を照合用情報として記録する。決裁の項目への申請、存在しない登録ID、必須情報の欠落、不正な状態変更は拒否する。申請だけでは項目データ（items）は変更しない。完了申請では完了した内容・完了条件・確認に使える根拠・確認方法が必須。分類と表示の6項目（主体・性質・表示方法・表示開始日・次回確認日・親タスクID）は任意入力で、渡さなかった項目は変更しない、空文字は未設定へ戻す。新規作業の登録と「分類と表示の変更」で受け付け、後者では6項目のうち少なくとも1つが必要で、状態・期限・担当は変えない。",
     request: z.object({
       op: workChangeOpSchema,
       registry_id: z.string().default(""),
@@ -1156,6 +1258,14 @@ export const Actions = {
       completion_condition: z.string().default(""),
       completion_evidence: z.string().default(""),
       completion_method: z.string().default(""),
+      // Classification and display fields. Absent = this request does
+      // not change the field; "" = reset the field to unset.
+      responsibility: z.string().optional(),
+      task_nature: z.string().optional(),
+      display_policy: z.string().optional(),
+      display_from: z.string().optional(),
+      review_at: z.string().optional(),
+      parent_item_id: z.string().optional(),
     }),
     response: submitWorkChangeResponse,
     async handler(
@@ -1189,6 +1299,75 @@ export const Actions = {
           throw new Error(
             "決裁事項への変更は通常作業の変更申請では受け付けません。決裁専用の経路を使ってください。",
           );
+        }
+      }
+
+      // Classification and display fields: validate every provided
+      // value. Absent inputs stay undefined here and are stored as
+      // null ("this request does not change the field").
+      const classFields = {
+        responsibility: args.responsibility,
+        task_nature: args.task_nature,
+        display_policy: args.display_policy,
+        display_from: args.display_from,
+        review_at: args.review_at,
+        parent_item_id: args.parent_item_id,
+      };
+      const providedClassCount = Object.values(classFields).filter(
+        (v) => v !== undefined,
+      ).length;
+      if (args.op === "分類と表示の変更" && providedClassCount === 0) {
+        throw new Error(
+          "「分類と表示の変更」では、主体・性質・表示方法・表示開始日・次回確認日・親タスクIDのうち少なくとも1つを指定してください。",
+        );
+      }
+      if (
+        args.responsibility !== undefined &&
+        !responsibilityValues.includes(args.responsibility)
+      ) {
+        throw new Error(
+          `主体「${args.responsibility}」は受け付けません。self・external・shared のいずれか、または未設定へ戻す場合は空文字を指定してください。`,
+        );
+      }
+      if (
+        args.task_nature !== undefined &&
+        !taskNatureValues.includes(args.task_nature)
+      ) {
+        throw new Error(
+          `性質「${args.task_nature}」は受け付けません。regular・long_term・recurring・reference のいずれか、または未設定へ戻す場合は空文字を指定してください。`,
+        );
+      }
+      if (
+        args.display_policy !== undefined &&
+        !displayPolicyValues.includes(args.display_policy)
+      ) {
+        throw new Error(
+          `表示方法「${args.display_policy}」は受け付けません。normal・before_deadline・on_review_date・dedicated_only のいずれか、または未設定へ戻す場合は空文字を指定してください。`,
+        );
+      }
+      if (
+        args.display_from !== undefined &&
+        !isDateOrEmpty(args.display_from)
+      ) {
+        throw new Error(
+          "表示開始日は YYYY-MM-DD の形式の日付、または未設定へ戻す場合は空文字で指定してください。",
+        );
+      }
+      if (args.review_at !== undefined && !isDateOrEmpty(args.review_at)) {
+        throw new Error(
+          "次回確認日は YYYY-MM-DD の形式の日付、または未設定へ戻す場合は空文字で指定してください。",
+        );
+      }
+      if (args.parent_item_id !== undefined && args.parent_item_id !== "") {
+        if (target && args.parent_item_id === target.id) {
+          throw new Error("親タスクIDに対象項目自身のIDは指定できません。");
+        }
+        const parentRows = await db
+          .select()
+          .from(schema.items)
+          .where(eq(schema.items.id, args.parent_item_id));
+        if (!parentRows[0]) {
+          throw new Error("親タスクIDの項目が見つかりません。");
         }
       }
 
@@ -1256,6 +1435,12 @@ export const Actions = {
           completionCondition: completion.condition,
           completionEvidence: completion.evidence,
           completionMethod: completion.method,
+          newResponsibility: args.responsibility ?? null,
+          newTaskNature: args.task_nature ?? null,
+          newDisplayPolicy: args.display_policy ?? null,
+          newDisplayFrom: args.display_from ?? null,
+          newReviewAt: args.review_at ?? null,
+          newParentItemId: args.parent_item_id ?? null,
         })
         .returning({ id: schema.workChanges.id });
       const row = inserted[0];

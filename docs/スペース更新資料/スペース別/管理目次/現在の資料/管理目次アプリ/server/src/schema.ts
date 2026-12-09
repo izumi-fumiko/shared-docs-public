@@ -22,7 +22,12 @@
 //                   history / recommended_option are the item screen's
 //                   section fields (何の作業か / 前提情報 / 経緯 / 推奨する
 //                   選択肢の記号); imports that do not carry them store
-//                   empty strings.
+//                   empty strings. responsibility / task_nature /
+//                   display_policy / display_from / review_at /
+//                   parent_item_id are the classification and display
+//                   fields (主体 / 性質 / 表示方法 / 表示開始日 /
+//                   次回確認日 / 親タスクID); imports that do not carry
+//                   them store empty strings.
 // - decisions:      one row per recorded decision operation
 //                   (recorddecision appends; rows are never deleted —
 //                   undo marks cancelled = 1, reflection marks
@@ -65,7 +70,14 @@
 //                   base_updated is the target item's updated value at
 //                   submission time, kept as collation material.
 //                   status is one of 申請中 / 処理中 / 反映済み / 競合 /
-//                   失敗 / 取消済み. The item imports (importitems /
+//                   失敗 / 取消済み. new_responsibility /
+//                   new_task_nature / new_display_policy /
+//                   new_display_from / new_review_at /
+//                   new_parent_item_id hold the requested new values
+//                   of the classification and display fields; null
+//                   means the request does not change that field, an
+//                   empty string means it resets the field to unset.
+//                   The item imports (importitems /
 //                   importitemsbatch) never touch these rows, so a
 //                   request in flight survives the scheduled refresh.
 // - work_change_events: append-only history for work_changes (one row
@@ -134,6 +146,12 @@ export const items = sqliteTable("items", {
   prerequisites: text("prerequisites").notNull().default(""),
   history: text("history").notNull().default(""),
   recommendedOption: text("recommended_option").notNull().default(""),
+  responsibility: text("responsibility").notNull().default(""),
+  taskNature: text("task_nature").notNull().default(""),
+  displayPolicy: text("display_policy").notNull().default(""),
+  displayFrom: text("display_from").notNull().default(""),
+  reviewAt: text("review_at").notNull().default(""),
+  parentItemId: text("parent_item_id").notNull().default(""),
 });
 
 export const itemsBatchState = sqliteTable("items_batch_state", {
@@ -174,6 +192,12 @@ export const itemsStaging = sqliteTable("items_staging", {
   prerequisites: text("prerequisites").notNull().default(""),
   history: text("history").notNull().default(""),
   recommendedOption: text("recommended_option").notNull().default(""),
+  responsibility: text("responsibility").notNull().default(""),
+  taskNature: text("task_nature").notNull().default(""),
+  displayPolicy: text("display_policy").notNull().default(""),
+  displayFrom: text("display_from").notNull().default(""),
+  reviewAt: text("review_at").notNull().default(""),
+  parentItemId: text("parent_item_id").notNull().default(""),
 });
 
 export const charLimits = sqliteTable("char_limits", {
@@ -226,6 +250,12 @@ export const workChanges = sqliteTable("work_changes", {
   completionCondition: text("completion_condition").notNull().default(""),
   completionEvidence: text("completion_evidence").notNull().default(""),
   completionMethod: text("completion_method").notNull().default(""),
+  newResponsibility: text("new_responsibility"),
+  newTaskNature: text("new_task_nature"),
+  newDisplayPolicy: text("new_display_policy"),
+  newDisplayFrom: text("new_display_from"),
+  newReviewAt: text("new_review_at"),
+  newParentItemId: text("new_parent_item_id"),
 });
 
 export const workChangeEvents = sqliteTable("work_change_events", {

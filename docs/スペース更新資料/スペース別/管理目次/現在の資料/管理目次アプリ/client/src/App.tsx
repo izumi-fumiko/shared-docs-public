@@ -36,6 +36,14 @@
 // 項目画面は区分（何の作業か／決めること／選択肢／推奨と根拠／前提情報／
 // 経緯／入力欄）に分け、各区分を見出しで開閉できる形にする。文面は
 // 1文ごとに改行して出す。
+//
+// タスクの性質と表示の分離（第2段階）: 通常作業一覧は表示の条件
+// （状態・主体・性質・表示方法・表示開始日）で絞り、別枠の一覧
+// （外部のタスク・長期タスク・定期タスク・保留中のタスク・参照用の
+// 項目・確認日が到来した項目）を同じ画面に並べる。新規登録と変更申請
+// では主体・性質・表示方法・表示開始日・次回確認日・親タスクを
+// 設定できる。未設定の項目は表示方法=通常・主体=自分・性質=通常と
+// みなして表示の判定だけを行い、登録簿やDBへは書き戻さない。
 
 import {
   useEffect,
@@ -229,7 +237,7 @@ const LIFE_SUBS: SubTab[] = [
 // 保管庫のスマホ閲覧ページ（泉さんのPC側の閲覧専用ページ、Tailscale経由）。
 // 泉さんがブックマークを忘れても管理目次から辿れるよう、生活の情報の
 // 切り替えに置く。URLは泉さんの指示のまま。
-const VAULT_VIEW_URL = "http://[接続先アドレスのため伏せ字]:8790/";
+const VAULT_VIEW_URL = "http://100.114.50.28:8790/";
 
 const RECORD_SUBS: SubTab[] = [
   { id: "list", label: "記録項目の一覧" },
@@ -267,7 +275,7 @@ function recordLinkFromPath(recordPath: string): string {
     .split("/")
     .map((seg) => encodeURIComponent(seg))
     .join("/");
-  const encodedVault = encodeURIComponent("[保管庫名のため伏せ字]");
+  const encodedVault = encodeURIComponent("メイン保管庫");
   return `obsidian://open?vault=${encodedVault}&file=${encodedFile}`;
 }
 
@@ -279,7 +287,7 @@ function recordLinkFromPath(recordPath: string): string {
 // PC:中継ページを経由せず https://muse.ai/thread/<UUID> を直接開く。
 // 開き方はどちらも名前付きタブ(muse-chat)で固定する。スペースはシェルの
 // 枠(iframe)の中で表示され、枠からのトップ遷移は許可されていないため。
-const RELAY_PAGE_URL = "http://[接続先アドレスのため伏せ字]:8787/chat-relay.html";
+const RELAY_PAGE_URL = "http://100.114.50.28:8787/chat-relay.html";
 const MUSE_THREAD_URL = "https://muse.ai/thread";
 
 function isMobileDevice(): boolean {
@@ -919,7 +927,7 @@ function RegistryWaitingSummary({
   );
   const waiting = unfinished.filter((i) => i.waiting_on.trim() !== "");
   const izumiWaiting = waiting.filter(
-    (i) => i.waiting_on.includes("[個人名のため伏せ字（漢字表記）]") || i.waiting_on.includes("[個人名のため伏せ字（かなが表記）]"),
+    (i) => i.waiting_on.includes("泉") || i.waiting_on.includes("いずみ"),
   );
   const countBy = (pick: (i: Item) => string) => {
     const map = new Map<string, number>();
@@ -2203,7 +2211,132 @@ function DecisionBody({
 // 作業カードの並びも決裁カードと同じく、題名、状態の印、要約の順。
 // 要約は summary（無ければ判断点）の最初の文。各欄はラベルを上に置き
 // 本文は全幅で出す。
-function WorkCard({ item }: { item: Item }) {
+// --- タスクの性質と表示の分離（表示の判定） ---
+//
+// 項目の6項目（主体・性質・表示方法・表示開始日・次回確認日・親タスク
+// ID）は未設定のとき空文字で届く。表示の判定では、未設定の項目を
+// 表示方法=通常（normal）、主体=自分（self）、性質=通常（regular）と
+// みなす。判定は画面側だけで行い、登録簿やDBへ書き戻さない。
+// 今日の日付は日本時間の暦日とする。
+
+const RESPONSIBILITY_OPTIONS = [
+  { value: "self", label: "自分" },
+  { value: "external", label: "外部" },
+  { value: "shared", label: "共同" },
+] as const;
+
+const TASK_NATURE_OPTIONS = [
+  { value: "regular", label: "通常" },
+  { value: "long_term", label: "長期" },
+  { value: "recurring", label: "定期" },
+  { value: "reference", label: "参照" },
+] as const;
+
+const DISPLAY_POLICY_OPTIONS = [
+  { value: "normal", label: "通常" },
+  { value: "before_deadline", label: "期限前" },
+  { value: "on_review_date", label: "確認日" },
+  { value: "dedicated_only", label: "専用一覧のみ" },
+] as const;
+
+type ClassOption = { value: string; label: string };
+
+function classLabel(options: readonly ClassOption[], value: string): string {
+  return options.find((o) => o.value === value)?.label ?? value;
+}
+
+// 日本時間の今日を YYYY-MM-DD で返す。
+function todayInTokyo(): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Tokyo",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date());
+  const get = (type: string) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+// 日付文字列の先頭の YYYY-MM-DD を取り出して同じ形にそろえる。
+// 日付として読めない場合は null。
+function dateKeyOf(value: string): string | null {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})/.exec(value.trim());
+  if (!m) return null;
+  const y = m[1] ?? "";
+  const mo = (m[2] ?? "").padStart(2, "0");
+  const d = (m[3] ?? "").padStart(2, "0");
+  return `${y}-${mo}-${d}`;
+}
+
+function addDays(dateKey: string, days: number): string {
+  const [y = 1970, mo = 1, d = 1] = dateKey.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, mo - 1, d + days));
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(dt.getUTCDate()).padStart(2, "0");
+  return `${yy}-${mm}-${dd}`;
+}
+
+function effectiveResponsibility(item: Item): string {
+  return item.responsibility === "" ? "self" : item.responsibility;
+}
+
+function effectiveTaskNature(item: Item): string {
+  return item.task_nature === "" ? "regular" : item.task_nature;
+}
+
+function effectiveDisplayPolicy(item: Item): string {
+  return item.display_policy === "" ? "normal" : item.display_policy;
+}
+
+function isUnfinished(item: Item): boolean {
+  return item.state !== "完了" && item.state !== "決済済み";
+}
+
+// 表示方法が「期限前」で表示開始日が未設定の項目を出し始める、
+// 期限までの日数（実装の既定値）。
+const BEFORE_DEADLINE_WINDOW_DAYS = 7;
+
+// 通常作業一覧へ出す条件（設計「表示の条件」の通り）。
+// - 状態が進行中または未着手（待ちは保留中の一覧へ出す）
+// - 主体が外部ではない（外部は外部の一覧へ出す）
+// - 性質が長期でも参照でもない（長期・参照はそれぞれの一覧へ出す）
+// - 表示方法が通常で、表示開始日が未設定か今日以前。または表示方法が
+//   期限前で、表示開始日が今日以前（未設定の場合は期限が今日から
+//   7日以内に入ったとき）
+function showsInWorkList(item: Item, today: string): boolean {
+  if (item.state !== "進行中" && item.state !== "未着手") return false;
+  if (effectiveResponsibility(item) === "external") return false;
+  const nature = effectiveTaskNature(item);
+  if (nature === "long_term" || nature === "reference") return false;
+  const policy = effectiveDisplayPolicy(item);
+  const from =
+    item.display_from === "" ? null : dateKeyOf(item.display_from);
+  if (policy === "normal") {
+    return from === null || from <= today;
+  }
+  if (policy === "before_deadline") {
+    if (item.display_from !== "" && from !== null) return from <= today;
+    const deadline = dateKeyOf(item.deadline);
+    return (
+      deadline !== null &&
+      deadline <= addDays(today, BEFORE_DEADLINE_WINDOW_DAYS)
+    );
+  }
+  // 確認日・専用一覧のみは通常一覧へ出さない。
+  return false;
+}
+
+function WorkCard({
+  item,
+  progress,
+  showReviewDate,
+}: {
+  item: Item;
+  progress?: { total: number; done: number };
+  showReviewDate?: boolean;
+}) {
   const summarySource = item.summary !== "" ? item.summary : item.decision_point;
   const summary = splitSentences(summarySource)[0] ?? "";
   return (
@@ -2228,7 +2361,10 @@ function WorkCard({ item }: { item: Item }) {
       )}
       {(item.waiting_on !== "" ||
         item.blocked_by !== "" ||
-        item.completed_on !== "") && (
+        item.completed_on !== "" ||
+        item.review_at !== "" ||
+        showReviewDate === true ||
+        progress !== undefined) && (
         <dl className="mt-3 space-y-2 text-sm">
           {item.waiting_on !== "" && (
             <div>
@@ -2242,6 +2378,24 @@ function WorkCard({ item }: { item: Item }) {
                 止めている作業
               </dt>
               <dd className="mt-0.5">{item.blocked_by}</dd>
+            </div>
+          )}
+          {progress !== undefined && (
+            <div>
+              <dt className="text-xs font-bold text-[var(--dim)]">進捗</dt>
+              <dd className="mt-0.5">
+                子タスク {progress.total} 件中 {progress.done} 件完了
+              </dd>
+            </div>
+          )}
+          {(item.review_at !== "" || showReviewDate === true) && (
+            <div>
+              <dt className="text-xs font-bold text-[var(--dim)]">
+                次回確認日
+              </dt>
+              <dd className="mt-0.5">
+                {item.review_at !== "" ? item.review_at : "未設定"}
+              </dd>
             </div>
           )}
           {item.completed_on !== "" && (
@@ -2281,54 +2435,226 @@ function WorkList({
   itemsData: ItemsResponse | undefined;
 }) {
   const [sort, setSort] = useState<SortKey>("registered");
-  const items = itemsData
-    ? sortItems(
-        itemsData.items.filter((i) => i.category === "進行中の作業"),
-        sort,
-      )
-    : [];
+  // 主体・タスクの性質・表示方法の絞り込み。サーバー側の listitems の
+  // 絞り込みを使うため、選ぶたびに条件付きで読み直す。
+  const [respFilter, setRespFilter] = useState("");
+  const [natureFilter, setNatureFilter] = useState("");
+  const [policyFilter, setPolicyFilter] = useState("");
+  const filtersActive =
+    respFilter !== "" || natureFilter !== "" || policyFilter !== "";
+  const filteredQuery = useQuery({
+    queryKey: [
+      "listitems",
+      "work-filters",
+      respFilter,
+      natureFilter,
+      policyFilter,
+    ],
+    queryFn: async () =>
+      await api.listitems({
+        category: "進行中の作業",
+        ...(respFilter !== "" ? { responsibility: respFilter } : {}),
+        ...(natureFilter !== "" ? { task_nature: natureFilter } : {}),
+        ...(policyFilter !== "" ? { display_policy: policyFilter } : {}),
+      }),
+    enabled: filtersActive,
+  });
+
+  if (!itemsData) {
+    return <p className="mt-4 text-[15px] text-[var(--dim)]">読み込み中…</p>;
+  }
+  if (!itemsData.imported) {
+    return (
+      <div className="mt-4">
+        <Notice>
+          <p className="font-bold">項目データはまだ反映されていません。</p>
+          <p className="mt-1 text-[var(--dim)]">
+            反映されると、作業項目の一覧がここに表示されます。
+          </p>
+        </Notice>
+      </div>
+    );
+  }
+
+  const allItems = itemsData.items;
+  // 絞り込みが有効な間はサーバー側で絞った結果を、そうでない間は
+  // 渡された全項目のうち「進行中の作業」の分を使う。
+  const baseItems = filtersActive
+    ? (filteredQuery.data?.items ?? [])
+    : allItems.filter((i) => i.category === "進行中の作業");
+  const listLoading = filtersActive && filteredQuery.isPending;
+  const today = todayInTokyo();
+  const unfinished = baseItems.filter(isUnfinished);
+  const normalItems = sortItems(
+    baseItems.filter((i) => showsInWorkList(i, today)),
+    sort,
+  );
+  // 別枠の一覧。未完了の項目だけを出し、同じ項目が複数の一覧に
+  // 出てよい。
+  const sections: {
+    id: string;
+    title: string;
+    emptyText: string;
+    items: Item[];
+    longTerm?: boolean;
+  }[] = [
+    {
+      id: "external",
+      title: "外部のタスク",
+      emptyText: "外部のタスクはありません。",
+      items: unfinished.filter(
+        (i) => effectiveResponsibility(i) === "external",
+      ),
+    },
+    {
+      id: "long-term",
+      title: "長期タスク",
+      emptyText: "長期タスクはありません。",
+      items: unfinished.filter((i) => effectiveTaskNature(i) === "long_term"),
+      longTerm: true,
+    },
+    {
+      id: "recurring",
+      title: "定期タスク",
+      emptyText: "定期タスクはありません。",
+      items: unfinished.filter((i) => effectiveTaskNature(i) === "recurring"),
+    },
+    {
+      id: "waiting",
+      title: "保留中のタスク",
+      emptyText: "保留中のタスクはありません。",
+      items: unfinished.filter((i) => i.state === "待ち"),
+    },
+    {
+      id: "reference",
+      title: "参照用の項目",
+      emptyText: "参照用の項目はありません。",
+      items: unfinished.filter((i) => effectiveTaskNature(i) === "reference"),
+    },
+    {
+      id: "review-due",
+      title: "確認日が到来した項目",
+      emptyText: "確認日が到来した項目はありません。",
+      items: unfinished.filter((i) => {
+        const review = dateKeyOf(i.review_at);
+        return review !== null && review <= today;
+      }),
+    },
+  ];
+  const filterSelect = (
+    label: string,
+    value: string,
+    onChange: (v: string) => void,
+    options: readonly ClassOption[],
+  ) => (
+    <label className="flex items-center gap-2 text-sm">
+      {label}
+      <select
+        aria-label={label}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2 py-1.5 text-sm text-[var(--text)]"
+      >
+        <option value="">すべて</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
   return (
-    <div>
-      {!itemsData ? (
+    <div className="mt-3">
+      <div className="mb-3 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => navigate("#/work/new")}
+          className={BTN_PRIMARY}
+        >
+          新規作業を登録する
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("#/changes")}
+          className={BTN}
+        >
+          変更申請の処理状況を見る
+        </button>
+      </div>
+      <SortSelect value={sort} onChange={setSort} includeCompleted />
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="text-sm font-bold text-[var(--dim)]">絞り込み</span>
+        {filterSelect("主体", respFilter, setRespFilter, RESPONSIBILITY_OPTIONS)}
+        {filterSelect(
+          "タスクの性質",
+          natureFilter,
+          setNatureFilter,
+          TASK_NATURE_OPTIONS,
+        )}
+        {filterSelect(
+          "表示方法",
+          policyFilter,
+          setPolicyFilter,
+          DISPLAY_POLICY_OPTIONS,
+        )}
+      </div>
+      {listLoading ? (
         <p className="mt-4 text-[15px] text-[var(--dim)]">読み込み中…</p>
-      ) : !itemsData.imported ? (
-        <div className="mt-4">
-          <Notice>
-            <p className="font-bold">項目データはまだ反映されていません。</p>
-            <p className="mt-1 text-[var(--dim)]">
-              反映されると、作業項目の一覧がここに表示されます。
-            </p>
-          </Notice>
-        </div>
       ) : (
-        <div className="mt-3">
-          <div className="mb-3 flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={() => navigate("#/work/new")}
-              className={BTN_PRIMARY}
-            >
-              新規作業を登録する
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate("#/changes")}
-              className={BTN}
-            >
-              変更申請の処理状況を見る
-            </button>
-          </div>
-          <SortSelect value={sort} onChange={setSort} includeCompleted />
-          {items.length === 0 ? (
+        <>
+          {normalItems.length === 0 ? (
             <p className="mt-4 text-[15px]">作業項目はありません。</p>
           ) : (
             <ul className="mt-3 space-y-3">
-              {items.map((item) => (
+              {normalItems.map((item) => (
                 <WorkCard key={item.id} item={item} />
               ))}
             </ul>
           )}
-        </div>
+          {sections.map((section) => {
+            const sectionItems = sortItems(section.items, sort);
+            return (
+              <section key={section.id}>
+                <SectionTitle>{section.title}</SectionTitle>
+                {sectionItems.length === 0 ? (
+                  <p className="mt-3 text-[15px] text-[var(--dim)]">
+                    {section.emptyText}
+                  </p>
+                ) : (
+                  <ul className="mt-3 space-y-3">
+                    {sectionItems.map((item) => {
+                      const children =
+                        section.longTerm === true
+                          ? allItems.filter(
+                              (c) => c.parent_item_id === item.id,
+                            )
+                          : [];
+                      return (
+                        <WorkCard
+                          key={item.id}
+                          item={item}
+                          progress={
+                            children.length > 0
+                              ? {
+                                  total: children.length,
+                                  done: children.filter(
+                                    (c) => !isUnfinished(c),
+                                  ).length,
+                                }
+                              : undefined
+                          }
+                          showReviewDate={section.longTerm === true}
+                        />
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            );
+          })}
+        </>
       )}
     </div>
   );
@@ -2367,6 +2693,7 @@ const EDIT_OPS: WorkChangeOp[] = [
   "状態の変更",
   "待ちの相手の変更",
   "期限の変更",
+  "分類と表示の変更",
 ];
 
 // 状態の変更で選べる変更先。完了への変更は完了申請でのみ扱う。
@@ -2375,6 +2702,196 @@ const WORK_STATE_TARGETS = ["未着手", "作業中", "進行中", "待ち"];
 const FIELD_LABEL = "block text-sm font-bold";
 const FIELD_INPUT =
   "mt-1 w-full rounded-md border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[15px] text-[var(--text)]";
+
+// 分類と表示の6項目の入力値。空文字は未設定を表す。
+type ClassFieldsValue = {
+  responsibility: string;
+  task_nature: string;
+  display_policy: string;
+  display_from: string;
+  review_at: string;
+  parent_item_id: string;
+};
+
+const EMPTY_CLASS_FIELDS: ClassFieldsValue = {
+  responsibility: "",
+  task_nature: "",
+  display_policy: "",
+  display_from: "",
+  review_at: "",
+  parent_item_id: "",
+};
+
+const CLASS_FIELD_KEYS = Object.keys(
+  EMPTY_CLASS_FIELDS,
+) as (keyof ClassFieldsValue)[];
+
+// 新規登録画面と変更申請画面で共用する、分類と表示の6項目の入力欄。
+// 親タスクは性質が長期の項目から選ぶ。excludeId の項目自身は
+// 親タスクの候補から外す。
+function ClassificationFields({
+  idPrefix,
+  items,
+  value,
+  onChange,
+  excludeId,
+}: {
+  idPrefix: string;
+  items: Item[];
+  value: ClassFieldsValue;
+  onChange: (next: ClassFieldsValue) => void;
+  excludeId?: string;
+}) {
+  const set = (key: keyof ClassFieldsValue, v: string) => {
+    const next: ClassFieldsValue = { ...value };
+    next[key] = v;
+    onChange(next);
+  };
+  const longTermItems = items.filter(
+    (i) => i.task_nature === "long_term" && i.id !== excludeId,
+  );
+  const selectField = (
+    key: "responsibility" | "task_nature" | "display_policy",
+    label: string,
+    options: readonly ClassOption[],
+    unsetLabel: string,
+  ) => (
+    <div>
+      <label className={FIELD_LABEL} htmlFor={`${idPrefix}-${key}`}>
+        {label}
+      </label>
+      <select
+        id={`${idPrefix}-${key}`}
+        value={value[key]}
+        onChange={(e) => set(key, e.target.value)}
+        className={FIELD_INPUT}
+      >
+        <option value="">{unsetLabel}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+  return (
+    <fieldset className="rounded-lg border border-[var(--border)] px-4 py-4">
+      <legend className="px-1 text-sm font-bold">分類と表示</legend>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {selectField(
+          "responsibility",
+          "主体",
+          RESPONSIBILITY_OPTIONS,
+          "未設定",
+        )}
+        {selectField(
+          "task_nature",
+          "タスクの性質",
+          TASK_NATURE_OPTIONS,
+          "未設定",
+        )}
+        {selectField(
+          "display_policy",
+          "表示方法",
+          DISPLAY_POLICY_OPTIONS,
+          "未設定",
+        )}
+        <div>
+          <label className={FIELD_LABEL} htmlFor={`${idPrefix}-parent`}>
+            親タスク
+          </label>
+          <select
+            id={`${idPrefix}-parent`}
+            value={value.parent_item_id}
+            onChange={(e) => set("parent_item_id", e.target.value)}
+            className={FIELD_INPUT}
+          >
+            <option value="">なし</option>
+            {longTermItems.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.id}：{i.title}
+              </option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className={FIELD_LABEL} htmlFor={`${idPrefix}-display-from`}>
+            表示開始日
+          </label>
+          <input
+            id={`${idPrefix}-display-from`}
+            {...FIELDS.submitworkchange.display_from}
+            type="date"
+            value={value.display_from}
+            onChange={(e) => set("display_from", e.target.value)}
+            className={FIELD_INPUT}
+          />
+        </div>
+        <div>
+          <label className={FIELD_LABEL} htmlFor={`${idPrefix}-review-at`}>
+            次回確認日
+          </label>
+          <input
+            id={`${idPrefix}-review-at`}
+            {...FIELDS.submitworkchange.review_at}
+            type="date"
+            value={value.review_at}
+            onChange={(e) => set("review_at", e.target.value)}
+            className={FIELD_INPUT}
+          />
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
+// 「分類と表示の変更」で変更内容を空欄のまま送るときに、変更前後の
+// 値から記録用の文面を組み立てる。
+function composeClassChangeContent(
+  item: Item,
+  next: ClassFieldsValue,
+): string {
+  const lines: string[] = [];
+  const arrow = (before: string, after: string) =>
+    `${before === "" ? "未設定" : before} → ${after === "" ? "未設定" : after}`;
+  if (next.responsibility !== item.responsibility) {
+    lines.push(
+      `主体：${arrow(
+        classLabel(RESPONSIBILITY_OPTIONS, item.responsibility),
+        classLabel(RESPONSIBILITY_OPTIONS, next.responsibility),
+      )}`,
+    );
+  }
+  if (next.task_nature !== item.task_nature) {
+    lines.push(
+      `性質：${arrow(
+        classLabel(TASK_NATURE_OPTIONS, item.task_nature),
+        classLabel(TASK_NATURE_OPTIONS, next.task_nature),
+      )}`,
+    );
+  }
+  if (next.display_policy !== item.display_policy) {
+    lines.push(
+      `表示方法：${arrow(
+        classLabel(DISPLAY_POLICY_OPTIONS, item.display_policy),
+        classLabel(DISPLAY_POLICY_OPTIONS, next.display_policy),
+      )}`,
+    );
+  }
+  if (next.display_from !== item.display_from) {
+    lines.push(`表示開始日：${arrow(item.display_from, next.display_from)}`);
+  }
+  if (next.review_at !== item.review_at) {
+    lines.push(`次回確認日：${arrow(item.review_at, next.review_at)}`);
+  }
+  if (next.parent_item_id !== item.parent_item_id) {
+    lines.push(
+      `親タスクID：${item.parent_item_id === "" ? "なし" : item.parent_item_id} → ${next.parent_item_id === "" ? "なし" : next.parent_item_id}`,
+    );
+  }
+  return lines.join("\n");
+}
 
 // 変更申請の処理状態の印。処理状態は泉さんが判断に使う情報なので、
 // 状態ごとに色分けして言葉そのままに出す。
@@ -2521,6 +3038,8 @@ function NewWorkView({ itemsData }: { itemsData: ItemsResponse | undefined }) {
   const [assignee, setAssignee] = useState("");
   const [deadline, setDeadline] = useState("");
   const [waitingOn, setWaitingOn] = useState("");
+  const [classFields, setClassFields] =
+    useState<ClassFieldsValue>(EMPTY_CLASS_FIELDS);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -2569,6 +3088,30 @@ function NewWorkView({ itemsData }: { itemsData: ItemsResponse | undefined }) {
     if (waitingOn.trim() !== "") {
       lines.push(`待ちの相手：${waitingOn.trim()}`);
     }
+    if (classFields.responsibility !== "") {
+      lines.push(
+        `主体：${classLabel(RESPONSIBILITY_OPTIONS, classFields.responsibility)}`,
+      );
+    }
+    if (classFields.task_nature !== "") {
+      lines.push(
+        `性質：${classLabel(TASK_NATURE_OPTIONS, classFields.task_nature)}`,
+      );
+    }
+    if (classFields.display_policy !== "") {
+      lines.push(
+        `表示方法：${classLabel(DISPLAY_POLICY_OPTIONS, classFields.display_policy)}`,
+      );
+    }
+    if (classFields.display_from !== "") {
+      lines.push(`表示開始日：${classFields.display_from}`);
+    }
+    if (classFields.review_at !== "") {
+      lines.push(`次回確認日：${classFields.review_at}`);
+    }
+    if (classFields.parent_item_id !== "") {
+      lines.push(`親タスクID：${classFields.parent_item_id}`);
+    }
     mutation.mutate(
       {
         op: "新規作業の登録",
@@ -2577,6 +3120,24 @@ function NewWorkView({ itemsData }: { itemsData: ItemsResponse | undefined }) {
         reason: reason.trim(),
         source: WORK_CHANGE_SOURCE,
         applicant: WORK_CHANGE_APPLICANT,
+        ...(classFields.responsibility !== ""
+          ? { responsibility: classFields.responsibility }
+          : {}),
+        ...(classFields.task_nature !== ""
+          ? { task_nature: classFields.task_nature }
+          : {}),
+        ...(classFields.display_policy !== ""
+          ? { display_policy: classFields.display_policy }
+          : {}),
+        ...(classFields.display_from !== ""
+          ? { display_from: classFields.display_from }
+          : {}),
+        ...(classFields.review_at !== ""
+          ? { review_at: classFields.review_at }
+          : {}),
+        ...(classFields.parent_item_id !== ""
+          ? { parent_item_id: classFields.parent_item_id }
+          : {}),
       },
       {
         onSuccess: (data) => {
@@ -2690,6 +3251,12 @@ function NewWorkView({ itemsData }: { itemsData: ItemsResponse | undefined }) {
             />
           </div>
         </div>
+        <ClassificationFields
+          idPrefix="new-work"
+          items={itemsData?.items ?? []}
+          value={classFields}
+          onChange={setClassFields}
+        />
         <div>
           <label className={FIELD_LABEL} htmlFor="new-work-reason">
             変更理由
@@ -2751,6 +3318,27 @@ function WorkApplyView({
   const [completionEvidence, setCompletionEvidence] = useState("");
   const [completionMethod, setCompletionMethod] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // 分類と表示の6項目。対象項目が分かった時点で現在の値で初期化し、
+  // それ以降は入力中の値を保持する。
+  const [classFields, setClassFields] =
+    useState<ClassFieldsValue>(EMPTY_CLASS_FIELDS);
+  const classInitForRef = useRef<string | null>(null);
+  const foundItem = itemsData?.imported
+    ? itemsData.items.find((i) => i.id === id)
+    : undefined;
+  useEffect(() => {
+    if (foundItem && classInitForRef.current !== foundItem.id) {
+      classInitForRef.current = foundItem.id;
+      setClassFields({
+        responsibility: foundItem.responsibility,
+        task_nature: foundItem.task_nature,
+        display_policy: foundItem.display_policy,
+        display_from: foundItem.display_from,
+        review_at: foundItem.review_at,
+        parent_item_id: foundItem.parent_item_id,
+      });
+    }
+  }, [foundItem]);
 
   const mutation = useMutation({
     mutationFn: async (args: SubmitWorkChangeArgs) =>
@@ -2894,6 +3482,31 @@ function WorkApplyView({
       });
       return;
     }
+    // 現在の値と異なる分類と表示の項目だけを申請に含める
+    // （含めない項目は「この申請では変えない」になる）。
+    const classArgs: Partial<ClassFieldsValue> = {};
+    for (const k of CLASS_FIELD_KEYS) {
+      if (classFields[k] !== item[k]) classArgs[k] = classFields[k];
+    }
+    if (effectiveMode === "edit" && op === "分類と表示の変更") {
+      if (Object.keys(classArgs).length === 0) {
+        setError(
+          "主体・性質・表示方法・表示開始日・次回確認日・親タスクIDのうち、少なくとも1つを変更してください。",
+        );
+        return;
+      }
+      setError(null);
+      submit({
+        ...base,
+        op,
+        change_content:
+          changeContent.trim() !== ""
+            ? changeContent.trim()
+            : composeClassChangeContent(item, classFields),
+        ...classArgs,
+      });
+      return;
+    }
     if (changeContent.trim() === "") {
       setError("変更内容を入力してください。");
       return;
@@ -2909,6 +3522,7 @@ function WorkApplyView({
         op,
         change_content: changeContent.trim(),
         new_state: op === "状態の変更" ? newState : "",
+        ...classArgs,
       });
       return;
     }
@@ -2993,6 +3607,13 @@ function WorkApplyView({
                 </p>
               </div>
             )}
+            <ClassificationFields
+              idPrefix="apply"
+              items={itemsData.items}
+              value={classFields}
+              onChange={setClassFields}
+              excludeId={item.id}
+            />
           </>
         )}
         {effectiveMode === "complete" ? (
@@ -3061,6 +3682,11 @@ function WorkApplyView({
             <textarea
               id="apply-change-content"
               {...FIELDS.submitworkchange.change_content}
+              required={
+                !(
+                  effectiveMode === "edit" && op === "分類と表示の変更"
+                )
+              }
               rows={4}
               value={changeContent}
               onChange={(e) => setChangeContent(e.target.value)}
@@ -3069,6 +3695,11 @@ function WorkApplyView({
             {effectiveMode === "cancel" && (
               <p className="mt-1 text-sm text-[var(--dim)]">
                 取り消すのか、別の作業へ統合するのかを書いてください。統合の場合は統合先も書いてください。
+              </p>
+            )}
+            {effectiveMode === "edit" && op === "分類と表示の変更" && (
+              <p className="mt-1 text-sm text-[var(--dim)]">
+                変更内容は空欄でもかまいません。その場合は分類と表示の変更内容が自動で記録されます。
               </p>
             )}
           </div>
@@ -3358,6 +3989,48 @@ function WorkChangeDetailView({ changeId }: { changeId: number }) {
             <span className="whitespace-pre-line">{change.reason}</span>
           </DetailRow>
         )}
+        {change.new_responsibility !== null && (
+          <DetailRow label="主体（変更後）">
+            {change.new_responsibility === ""
+              ? "未設定に戻す"
+              : classLabel(RESPONSIBILITY_OPTIONS, change.new_responsibility)}
+          </DetailRow>
+        )}
+        {change.new_task_nature !== null && (
+          <DetailRow label="性質（変更後）">
+            {change.new_task_nature === ""
+              ? "未設定に戻す"
+              : classLabel(TASK_NATURE_OPTIONS, change.new_task_nature)}
+          </DetailRow>
+        )}
+        {change.new_display_policy !== null && (
+          <DetailRow label="表示方法（変更後）">
+            {change.new_display_policy === ""
+              ? "未設定に戻す"
+              : classLabel(DISPLAY_POLICY_OPTIONS, change.new_display_policy)}
+          </DetailRow>
+        )}
+        {change.new_display_from !== null && (
+          <DetailRow label="表示開始日（変更後）">
+            {change.new_display_from === ""
+              ? "未設定に戻す"
+              : change.new_display_from}
+          </DetailRow>
+        )}
+        {change.new_review_at !== null && (
+          <DetailRow label="次回確認日（変更後）">
+            {change.new_review_at === ""
+              ? "未設定に戻す"
+              : change.new_review_at}
+          </DetailRow>
+        )}
+        {change.new_parent_item_id !== null && (
+          <DetailRow label="親タスク（変更後）">
+            {change.new_parent_item_id === ""
+              ? "なしに戻す"
+              : change.new_parent_item_id}
+          </DetailRow>
+        )}
         {change.processing_started_at && (
           <DetailRow label="処理開始日時">
             {formatInstant(change.processing_started_at)}
@@ -3602,6 +4275,10 @@ function ItemView({
     );
   }
   const isDecision = item.kind === "決裁";
+  const parentItem =
+    item.parent_item_id !== ""
+      ? itemsData.items.find((i) => i.id === item.parent_item_id)
+      : undefined;
   const showOps = isDecision && DECISION_OPEN_STATES.includes(item.state);
   const limitInfo = limitInfoOf(home);
   const recSymbol = recommendedSymbol(item);
@@ -3641,6 +4318,42 @@ function ItemView({
         <DetailRow label="更新">{item.updated}</DetailRow>
         {item.completed_on !== "" && (
           <DetailRow label="完了日">{item.completed_on}</DetailRow>
+        )}
+        {item.responsibility !== "" && (
+          <DetailRow label="主体">
+            {classLabel(RESPONSIBILITY_OPTIONS, item.responsibility)}
+          </DetailRow>
+        )}
+        {item.task_nature !== "" && (
+          <DetailRow label="性質">
+            {classLabel(TASK_NATURE_OPTIONS, item.task_nature)}
+          </DetailRow>
+        )}
+        {item.display_policy !== "" && (
+          <DetailRow label="表示方法">
+            {classLabel(DISPLAY_POLICY_OPTIONS, item.display_policy)}
+          </DetailRow>
+        )}
+        {item.display_from !== "" && (
+          <DetailRow label="表示開始日">{item.display_from}</DetailRow>
+        )}
+        {item.review_at !== "" && (
+          <DetailRow label="次回確認日">{item.review_at}</DetailRow>
+        )}
+        {item.parent_item_id !== "" && (
+          <DetailRow label="親タスク">
+            {parentItem ? (
+              <button
+                type="button"
+                onClick={() => navigate(itemHref(parentItem.id))}
+                className="min-h-0 text-left underline"
+              >
+                {parentItem.title}（{parentItem.id}）
+              </button>
+            ) : (
+              item.parent_item_id
+            )}
+          </DetailRow>
         )}
         {item.blocked_by !== "" && (
           <DetailRow label="止めている作業">{item.blocked_by}</DetailRow>
