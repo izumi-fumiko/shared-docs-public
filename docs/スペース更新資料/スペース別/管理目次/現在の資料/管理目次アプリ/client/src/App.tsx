@@ -22,9 +22,14 @@
 // 画面に出すのは判断に使う分（件数と内訳、題名、判断点、推奨と根拠、
 // 選択肢、今日の予定と状態、記録へのリンク等）だけ。文字数の表示は
 // 上限を超えた欄にだけ出す。
+//
+// 項目画面は区分（何の作業か／決めること／選択肢／推奨と根拠／前提情報／
+// 経緯／入力欄）に分け、各区分を見出しで開閉できる形にする。文面は
+// 1文ごとに改行して出す。
 
 import {
   useEffect,
+  useId,
   useRef,
   useState,
   type FormEvent,
@@ -2003,6 +2008,90 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
   );
 }
 
+// 文面を1文ごとに分ける。「。」で文を切り、改行も区切りとして扱う。
+function splitSentences(text: string): string[] {
+  const sentences: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const parts = line.match(/[^。]+。?/g) ?? [];
+    for (const part of parts) {
+      const s = part.trim();
+      if (s !== "") sentences.push(s);
+    }
+  }
+  return sentences;
+}
+
+// 文面を1文ごとに改行して出す。
+function SentenceLines({ text }: { text: string }) {
+  const sentences = splitSentences(text);
+  if (sentences.length === 0) return null;
+  return (
+    <div className="space-y-1.5">
+      {sentences.map((s, i) => (
+        <p key={i}>{s}</p>
+      ))}
+    </div>
+  );
+}
+
+// 項目画面の区分。見出しのボタンを押して開閉できる。
+function FoldSection({
+  title,
+  defaultOpen,
+  children,
+}: {
+  title: string;
+  defaultOpen?: boolean;
+  children: ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen ?? false);
+  const panelId = useId();
+  return (
+    <section>
+      <h2 className="mt-8 mb-3 border-b-2 border-[var(--band)] pb-1 text-lg font-bold">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={panelId}
+          onClick={() => setOpen((v) => !v)}
+          className="flex w-full items-center gap-2 text-left"
+        >
+          <span aria-hidden="true" className="text-xs text-[var(--dim)]">
+            {open ? "▼" : "▶"}
+          </span>
+          {title}
+        </button>
+      </h2>
+      {open && <div id={panelId}>{children}</div>}
+    </section>
+  );
+}
+
+function normalizeSymbol(raw: string): string {
+  const half = raw.replace(/[Ａ-Ｚａ-ｚ]/g, (c) =>
+    String.fromCharCode(c.charCodeAt(0) - 0xfee0),
+  );
+  return half.trim().toUpperCase();
+}
+
+// 選択肢の文面の先頭にある記号（「A：」「B.」など）。無い場合は null。
+function optionSymbol(option: string): string | null {
+  const m = option.match(/^\s*([A-Za-zＡ-Ｚａ-ｚ])\s*[：:．.、)）]/);
+  if (!m || !m[1]) return null;
+  return normalizeSymbol(m[1]);
+}
+
+// 推奨する選択肢の記号。recommended_option があればそれを使い、
+// 無ければ推奨と根拠の文面の「推奨はA」の形から読み取る。
+function recommendedSymbol(item: Item): string | null {
+  if (item.recommended_option.trim() !== "") {
+    return normalizeSymbol(item.recommended_option);
+  }
+  const m = item.recommendation.match(/推奨は\s*([A-Za-zＡ-Ｚａ-ｚ])/);
+  if (m && m[1]) return normalizeSymbol(m[1]);
+  return null;
+}
+
 function ItemView({
   itemsData,
   id,
@@ -2036,6 +2125,12 @@ function ItemView({
   const isDecision = item.kind === "決裁";
   const showOps = isDecision && DECISION_OPEN_STATES.includes(item.state);
   const limitInfo = limitInfoOf(home);
+  const recSymbol = recommendedSymbol(item);
+  const recSentences = splitSentences(item.recommendation);
+  const summaryText =
+    item.summary !== ""
+      ? item.summary
+      : `${item.title}に関する${item.kind}の項目です。${item.category}に分類され、現在の状態は${item.state}、担当は${item.assignee}です。`;
   return (
     <div>
       <h1 className="text-2xl font-bold">{item.title}</h1>
@@ -2063,58 +2158,11 @@ function ItemView({
         {item.completed_on !== "" && (
           <DetailRow label="完了日">{item.completed_on}</DetailRow>
         )}
-        {isDecision && item.decision_point !== "" && (
-          <DetailRow label="判断点">
-            {item.decision_point}
-            <FieldCount
-              value={item.decision_point}
-              limit={limitInfo.limits.decision_point}
-            />
-          </DetailRow>
-        )}
-        {isDecision && item.recommendation !== "" && (
-          <DetailRow label="推奨と根拠">
-            {item.recommendation}
-            <FieldCount
-              value={item.recommendation}
-              limit={limitInfo.limits.recommendation}
-            />
-            {item.record_url !== "" && (
-              <>
-                {"　"}
-                <a
-                  href={item.record_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="underline"
-                >
-                  根拠の記録を開く
-                </a>
-              </>
-            )}
-          </DetailRow>
-        )}
-        {item.options.length > 0 && (
-          <DetailRow label="選択肢">
-            <ul className="list-disc pl-5">
-              {item.options.map((opt) => (
-                <li key={opt}>
-                  {opt}
-                  <FieldCount value={opt} limit={limitInfo.limits.option} />
-                </li>
-              ))}
-            </ul>
-          </DetailRow>
-        )}
         {item.blocked_by !== "" && (
           <DetailRow label="止めている作業">{item.blocked_by}</DetailRow>
         )}
-      </dl>
-      <OpsSections item={item} />
-      <section>
-        <SectionTitle>記録へのリンク</SectionTitle>
         {item.record_url !== "" && (
-          <p>
+          <DetailRow label="記録">
             <a
               href={item.record_url}
               target="_blank"
@@ -2123,14 +2171,101 @@ function ItemView({
             >
               記録を開く
             </a>
-          </p>
+          </DetailRow>
         )}
-        <p className="mt-2 text-sm text-[var(--dim)]">
-          詳細と経緯は保管庫の記録に置かれています。
-        </p>
-      </section>
+      </dl>
+      <OpsSections item={item} />
+      <FoldSection title="何の作業か" defaultOpen>
+        <div className="text-[15px] leading-relaxed">
+          <SentenceLines text={summaryText} />
+        </div>
+      </FoldSection>
+      {isDecision && item.decision_point !== "" && (
+        <FoldSection title="決めること" defaultOpen>
+          <div className="text-[15px] leading-relaxed">
+            <SentenceLines text={item.decision_point} />
+            <FieldCount
+              value={item.decision_point}
+              limit={limitInfo.limits.decision_point}
+            />
+          </div>
+        </FoldSection>
+      )}
+      {isDecision && item.options.length > 0 && (
+        <FoldSection title="選択肢" defaultOpen>
+          <div className="space-y-2">
+            {item.options.map((opt, i) => {
+              const sym = optionSymbol(opt);
+              const isRecommended =
+                recSymbol !== null && sym !== null && sym === recSymbol;
+              return (
+                <div
+                  key={i}
+                  className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2.5 text-[15px] leading-relaxed"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <SentenceLines text={opt} />
+                    </div>
+                    {isRecommended && (
+                      <span
+                        className="shrink-0 rounded px-2 py-0.5 text-xs font-bold"
+                        style={{ background: "var(--ok-bg)", color: "var(--ok)" }}
+                      >
+                        推奨
+                      </span>
+                    )}
+                  </div>
+                  <FieldCount value={opt} limit={limitInfo.limits.option} />
+                </div>
+              );
+            })}
+          </div>
+        </FoldSection>
+      )}
+      {isDecision && item.recommendation !== "" && (
+        <FoldSection title="推奨と根拠" defaultOpen>
+          <div className="text-[15px] leading-relaxed">
+            {recSentences[0] !== undefined && (
+              <p className="font-bold">{recSentences[0]}</p>
+            )}
+            {recSentences.length > 1 && (
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {recSentences.slice(1, 4).map((s, i) => (
+                  <li key={i}>{s}</li>
+                ))}
+              </ul>
+            )}
+            {recSentences.length > 4 && (
+              <div className="mt-2">
+                {recSentences.slice(4).map((s, i) => (
+                  <p key={i}>{s}</p>
+                ))}
+              </div>
+            )}
+            <FieldCount
+              value={item.recommendation}
+              limit={limitInfo.limits.recommendation}
+            />
+          </div>
+        </FoldSection>
+      )}
+      {item.prerequisites !== "" && (
+        <FoldSection title="前提情報">
+          <div className="text-[15px] leading-relaxed">
+            <SentenceLines text={item.prerequisites} />
+          </div>
+        </FoldSection>
+      )}
+      {item.history !== "" && (
+        <FoldSection title="経緯">
+          <div className="text-[15px] leading-relaxed">
+            <SentenceLines text={item.history} />
+          </div>
+        </FoldSection>
+      )}
       {item.assignee_chat_uuid !== "" && (
-        <p className="mt-4">
+        <p className="mt-6">
           <a
             href={chatJumpUrl(item.assignee_chat_uuid)}
             target="muse-chat"
@@ -2142,12 +2277,11 @@ function ItemView({
         </p>
       )}
       {showOps && (
-        <section>
-          <SectionTitle>決裁の操作</SectionTitle>
+        <FoldSection title="入力欄" defaultOpen>
           <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
             <DecisionOps item={item} hideDetailLink limitInfo={limitInfo} />
           </div>
-        </section>
+        </FoldSection>
       )}
     </div>
   );

@@ -18,7 +18,11 @@
 // - items:          one row per imported item (importitems replaces the
 //                   whole set; seq preserves registration order). Array
 //                   fields (options / included_ops / excluded_ops) are
-//                   stored as JSON text.
+//                   stored as JSON text. summary / prerequisites /
+//                   history / recommended_option are the item screen's
+//                   section fields (何の作業か / 前提情報 / 経緯 / 推奨する
+//                   選択肢の記号); imports that do not carry them store
+//                   empty strings.
 // - decisions:      one row per recorded decision operation
 //                   (recorddecision appends; rows are never deleted —
 //                   undo marks cancelled = 1, reflection marks
@@ -33,6 +37,17 @@
 //                   (generated_at / total_batches) currently being
 //                   collected via importitemsbatch. Absent when no
 //                   incomplete batch set is pending.
+// - char_limits:    single row (id = 1) holding the character limits for
+//                   the item fields decision_point / recommendation /
+//                   option (per single option). Absent until setcharlimits
+//                   is called; readers fall back to the defaults
+//                   (300 / 150 / 80).
+// - rejected_items: one row per field of an item that the latest
+//                   completed item import (importitems, or the completing
+//                   importitemsbatch) refused because the field exceeded
+//                   its character limit. Fully replaced on every completed
+//                   item import; empty when the latest import refused
+//                   nothing (or no item import has completed yet).
 // - items_staging:  one row per item received via importitemsbatch,
 //                   tagged with its batch number and its position
 //                   within that batch. When every batch for the state
@@ -98,6 +113,10 @@ export const items = sqliteTable("items", {
   recordUrl: text("record_url").notNull(),
   includedOps: text("included_ops").notNull(),
   excludedOps: text("excluded_ops").notNull(),
+  summary: text("summary").notNull().default(""),
+  prerequisites: text("prerequisites").notNull().default(""),
+  history: text("history").notNull().default(""),
+  recommendedOption: text("recommended_option").notNull().default(""),
 });
 
 export const itemsBatchState = sqliteTable("items_batch_state", {
@@ -134,6 +153,26 @@ export const itemsStaging = sqliteTable("items_staging", {
   recordUrl: text("record_url").notNull(),
   includedOps: text("included_ops").notNull(),
   excludedOps: text("excluded_ops").notNull(),
+  summary: text("summary").notNull().default(""),
+  prerequisites: text("prerequisites").notNull().default(""),
+  history: text("history").notNull().default(""),
+  recommendedOption: text("recommended_option").notNull().default(""),
+});
+
+export const charLimits = sqliteTable("char_limits", {
+  id: integer("id").primaryKey(),
+  decisionPoint: integer("decision_point").notNull(),
+  recommendation: integer("recommendation").notNull(),
+  optionValue: integer("option_value").notNull(),
+});
+
+export const rejectedItems = sqliteTable("rejected_items", {
+  seq: integer("seq").primaryKey({ autoIncrement: true }),
+  registryId: text("registry_id").notNull(),
+  field: text("field").notNull(),
+  charCount: integer("char_count").notNull(),
+  limitValue: integer("limit_value").notNull(),
+  generatedAt: text("generated_at").notNull(),
 });
 
 export const refreshRecord = sqliteTable("refresh_record", {

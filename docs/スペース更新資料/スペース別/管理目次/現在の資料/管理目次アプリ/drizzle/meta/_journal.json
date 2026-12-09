@@ -36,6 +36,20 @@
       "when": 1796715046971,
       "tag": "0005_add_items_batch_staging_tables",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796812547530,
+      "tag": "0006_add_char_limits_and_rejected_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796818392359,
+      "tag": "0007_add_item_section_fields",
+      "breakpoints": true
     }
   ]
 }

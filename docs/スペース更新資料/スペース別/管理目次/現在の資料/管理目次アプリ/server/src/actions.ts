@@ -179,6 +179,13 @@ const itemSchema = z.object({
   record_url: z.string(),
   included_ops: z.array(z.string()),
   excluded_ops: z.array(z.string()),
+  // Item-screen section fields （何の作業か / 前提情報 / 経緯 / 推奨する
+  // 選択肢の記号）. Payloads generated before these fields existed do
+  // not carry them, so they default to empty.
+  summary: z.string().default(""),
+  prerequisites: z.string().default(""),
+  history: z.string().default(""),
+  recommended_option: z.string().default(""),
 });
 
 const decisionRecordSchema = z.object({
@@ -242,6 +249,10 @@ function rowToItem(row: ItemRow): z.infer<typeof itemSchema> {
     record_url: row.recordUrl,
     included_ops: parseStringArray(row.includedOps),
     excluded_ops: parseStringArray(row.excludedOps),
+    summary: row.summary,
+    prerequisites: row.prerequisites,
+    history: row.history,
+    recommended_option: row.recommendedOption,
   };
 }
 
@@ -326,6 +337,10 @@ function itemInsertValues(d: z.infer<typeof itemSchema>): ItemInsertValues {
     recordUrl: buildRecordUrl(d.record_path, d.record_url),
     includedOps: JSON.stringify(d.included_ops),
     excludedOps: JSON.stringify(d.excluded_ops),
+    summary: d.summary,
+    prerequisites: d.prerequisites,
+    history: d.history,
+    recommendedOption: d.recommended_option,
   };
 }
 
@@ -353,6 +368,10 @@ function previousItemInsertValues(row: ItemRow): ItemInsertValues {
     recordUrl: row.recordUrl,
     includedOps: row.includedOps,
     excludedOps: row.excludedOps,
+    summary: row.summary,
+    prerequisites: row.prerequisites,
+    history: row.history,
+    recommendedOption: row.recommendedOption,
   };
 }
 
@@ -509,7 +528,7 @@ export const Actions = {
 
   importitems: defineAction({
     description:
-      "項目データ（決裁・作業・記録・生活の情報の項目一覧）を受け取り、以前の項目データと置き換えて保存する。決裁の記録は消さない。判断点・推奨と根拠・選択肢が文字数の上限を超える項目は受け付けず、前の項目データのその項目を保持し（前に無い項目は入れない）、受け付けなかった項目の一覧を返す。",
+      "項目データ（決裁・作業・記録・生活の情報の項目一覧）を受け取り、以前の項目データと置き換えて保存する。決裁の記録は消さない。項目には任意で summary（何の作業か）・prerequisites（前提情報）・history（経緯）・recommended_option（推奨する選択肢の記号）を持てる（無い場合は空になる）。判断点・推奨と根拠・選択肢が文字数の上限を超える項目は受け付けず、前の項目データのその項目を保持し（前に無い項目は入れない）、受け付けなかった項目の一覧を返す。",
     request: z.object({
       generated_at: z.string(),
       items: z.array(itemSchema),
@@ -625,6 +644,10 @@ export const Actions = {
             recordUrl: buildRecordUrl(d.record_path, d.record_url),
             includedOps: JSON.stringify(d.included_ops),
             excludedOps: JSON.stringify(d.excluded_ops),
+            summary: d.summary,
+            prerequisites: d.prerequisites,
+            history: d.history,
+            recommendedOption: d.recommended_option,
           }),
       );
 
