@@ -166,4 +166,6 @@ Zen Browser 実機での確認が残っている。Muse 側で取得できる情
 
 - リポジトリ名：izumi-fumiko/shared-docs-public
 - ファイルパス：docs/管理目次ZenBrowserクリック無反応の原因調査-2026-12-09.md
-- コミットIDと参照URLは、保存の確認後に報告へ追記する。
+- コミットID：85dc0df758f62b515aa28dc0b60a3e1b0cd01eed（本登録）。保存記録の追記コミットは追記後に確定する。
+- 参照URL：https://github.com/izumi-fumiko/shared-docs-public/blob/85dc0df758f62b515aa28dc0b60a3e1b0cd01eed/docs/管理目次ZenBrowserクリック無反応の原因調査-2026-12-09.md
+- GitHub 上の内容とローカルの内容は、ブロブの一致（a17def8638f78fc6474bdb71c821a1c4e12a35b1）で確認済みである。
