@@ -1,0 +1,211 @@
+diff -r "\345\244\211\346\233\264\345\211\215/bun.lock" "\345\244\211\346\233\264\345\276\214/bun.lock"
+29c29
+<     "@hatch/space-sdk": ["@hatch/space-sdk@/opt/hatch/skills/spaces/ts-runtime/dist/space-sdk.tgz", { "dependencies": { "bun-plugin-tailwind": "0.0.15", "zod": "4.4.3" }, "peerDependencies": { "@libsql/client": "^0.14", "@tanstack/react-query": "^5", "drizzle-orm": "^0.45", "react": "^18 || ^19", "typescript": "^5" } }, "sha512-TUcbwwVcoS6E/N2mHtysK7iuu40rmOfziJSFWjBC+L0+4QL+cwf6y/k/811A27r86804wfuzzV7YQmwjFUSzPw=="],
+---
+>     "@hatch/space-sdk": ["@hatch/space-sdk@/opt/hatch/skills/spaces/ts-runtime/dist/space-sdk.tgz", { "dependencies": { "bun-plugin-tailwind": "0.0.15", "zod": "4.4.3" }, "peerDependencies": { "@libsql/client": "^0.14", "@tanstack/react-query": "^5", "drizzle-orm": "^0.45", "react": "^18 || ^19", "typescript": "^5" } }, "sha512-IqIeh+nFdfQha0uKC2l2e9P3u7YLIB2wnEuiaVrTR/kak40+bJenpCmgSMcJhtr7Lx1Ju69HHYFtwPoogTe2Cg=="],
+Only in 変更前/client/dist/assets: index-052z1038.js
+Only in 変更前/client/dist/assets: index-e2vv6keq.css
+Only in 変更後/client/dist/assets: index-ka90bhv2.js
+Only in 変更後/client/dist/assets: index-m0vx7qjr.css
+diff -r "\345\244\211\346\233\264\345\211\215/client/dist/index.html" "\345\244\211\346\233\264\345\276\214/client/dist/index.html"
+12c12
+<   <link rel="stylesheet" crossorigin href="./assets/index-e2vv6keq.css"><script type="module" crossorigin src="./assets/index-052z1038.js"></script></head>
+---
+>   <link rel="stylesheet" crossorigin href="./assets/index-m0vx7qjr.css"><script type="module" crossorigin src="./assets/index-ka90bhv2.js"></script></head>
+diff -r "\345\244\211\346\233\264\345\211\215/client/src/App.tsx" "\345\244\211\346\233\264\345\276\214/client/src/App.tsx"
+55,56c55,56
+< function parseRoute(): Route {
+<   const raw = window.location.hash.replace(/^#/, "");
+---
+> function parseRoute(hashValue?: string): Route {
+>   const raw = (hashValue ?? window.location.hash).replace(/^#/, "");
+95a96,111
+> const NAVIGATE_EVENT = "app-navigate";
+> 
+> // 画面内の移動は a 要素の既定動作に依存せず、この関数でルート状態を
+> // 直接切り替える。あわせて URL のハッシュを同期し、戻る・進むや
+> // 再読み込みでも同じ画面が出る形を保つ。ハッシュ代入で発火する
+> // hashchange は同じルートへの切り替えとして冪等に扱われる。
+> function navigate(target: string) {
+>   const normalized = target.startsWith("#") ? target : `#${target}`;
+>   window.dispatchEvent(
+>     new CustomEvent<string>(NAVIGATE_EVENT, { detail: normalized }),
+>   );
+>   if (window.location.hash !== normalized) {
+>     window.location.hash = normalized;
+>   }
+> }
+> 
+99a116,123
+>     const onNavigate = (e: Event) => {
+>       const detail = (e as CustomEvent<string>).detail;
+>       if (typeof detail === "string") {
+>         setRoute(parseRoute(detail));
+>       } else {
+>         setRoute(parseRoute());
+>       }
+>     };
+101c125,131
+<     return () => window.removeEventListener("hashchange", onChange);
+---
+>     window.addEventListener("popstate", onChange);
+>     window.addEventListener(NAVIGATE_EVENT, onNavigate);
+>     return () => {
+>       window.removeEventListener("hashchange", onChange);
+>       window.removeEventListener("popstate", onChange);
+>       window.removeEventListener(NAVIGATE_EVENT, onNavigate);
+>     };
+298,300c328,333
+<               <a
+<                 href={categoryHref(cat.key)}
+<                 onClick={onNavigate}
+---
+>               <button
+>                 type="button"
+>                 onClick={() => {
+>                   navigate(categoryHref(cat.key));
+>                   onNavigate?.();
+>                 }}
+302c335
+<                 className={`flex items-baseline justify-between gap-2 px-4 py-3 text-[15px] font-bold ${
+---
+>                 className={`flex w-full items-baseline justify-between gap-2 px-4 py-3 text-left text-[15px] font-bold ${
+311c344
+<               </a>
+---
+>               </button>
+316,319c349,355
+<                       <a
+<                         href={categoryHref(cat.key)}
+<                         onClick={onNavigate}
+<                         className="flex items-baseline justify-between gap-2 py-2 pr-4 pl-8 text-sm text-[var(--text)]"
+---
+>                       <button
+>                         type="button"
+>                         onClick={() => {
+>                           navigate(categoryHref(cat.key));
+>                           onNavigate?.();
+>                         }}
+>                         className="flex w-full items-baseline justify-between gap-2 py-2 pr-4 pl-8 text-left text-sm text-[var(--text)]"
+323c359
+<                       </a>
+---
+>                       </button>
+348c384
+<     window.location.hash = `/search?q=${encodeURIComponent(q)}`;
+---
+>     navigate(`/search?q=${encodeURIComponent(q)}`);
+417,419c453,456
+<       <a
+<         href={href}
+<         className="block rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3"
+---
+>       <button
+>         type="button"
+>         onClick={() => navigate(href)}
+>         className="block w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3 text-left"
+422c459
+<       </a>
+---
+>       </button>
+744c781,788
+<                 <a href={decisionHref("past")} className="underline">
+---
+>                 <button
+>                   type="button"
+>                   onClick={() => {
+>                     const target = decisionHref("past");
+>                     if (target) navigate(target);
+>                   }}
+>                   className="min-h-0 underline"
+>                 >
+746c790
+<                 </a>
+---
+>                 </button>
+831c875,876
+<         <a
+---
+>         <button
+>           type="button"
+833c878
+<           href={categoryHref(categoryKey, s.id)}
+---
+>           onClick={() => navigate(categoryHref(categoryKey, s.id))}
+842c887
+<         </a>
+---
+>         </button>
+1441c1486,1490
+<           <a href={itemHref(item.id)} className={BTN_LINK}>
+---
+>           <button
+>             type="button"
+>             onClick={() => navigate(itemHref(item.id))}
+>             className={BTN_LINK}
+>           >
+1443c1492
+<           </a>
+---
+>           </button>
+1649c1698,1702
+<               <a href={itemHref(current.id)} className={BTN_LINK}>
+---
+>               <button
+>                 type="button"
+>                 onClick={() => navigate(itemHref(current.id))}
+>                 className={BTN_LINK}
+>               >
+1651c1704
+<               </a>
+---
+>               </button>
+1836,1838c1889
+<     if (window.location.hash !== target) {
+<       window.location.hash = target;
+<     }
+---
+>     navigate(target);
+1950c2001
+<                 <a href={itemHref(item.id)} className="text-[15px] font-semibold underline">
+---
+>                 <button type="button" onClick={() => navigate(itemHref(item.id))} className="text-left text-[15px] font-semibold underline">
+1952c2003
+<                 </a>
+---
+>                 </button>
+1983c2034,2038
+<                   <a href={itemHref(item.id)} className={BTN_LINK}>
+---
+>                   <button
+>                     type="button"
+>                     onClick={() => navigate(itemHref(item.id))}
+>                     className={BTN_LINK}
+>                   >
+1985c2040
+<                   </a>
+---
+>                   </button>
+2046c2101,2105
+<         <a href={itemHref(item.id)} className={BTN_LINK}>
+---
+>         <button
+>           type="button"
+>           onClick={() => navigate(itemHref(item.id))}
+>           className={BTN_LINK}
+>         >
+2048c2107
+<         </a>
+---
+>         </button>
+2406,2407c2465,2467
+<           <a
+<             href="#/"
+---
+>           <button
+>             type="button"
+>             onClick={() => navigate("#/")}
+2412c2472
+<           </a>
+---
+>           </button>

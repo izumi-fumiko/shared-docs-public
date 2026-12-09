@@ -52,8 +52,8 @@ const FALLBACK_CATEGORIES: { key: string; label: string }[] = [
 
 const HEADER_OFFSET = "calc(3.25rem + env(safe-area-inset-top, 0px))";
 
-function parseRoute(): Route {
-  const raw = window.location.hash.replace(/^#/, "");
+function parseRoute(hashValue?: string): Route {
+  const raw = (hashValue ?? window.location.hash).replace(/^#/, "");
   const qIndex = raw.indexOf("?");
   const path = qIndex === -1 ? raw : raw.slice(0, qIndex);
   const query = qIndex === -1 ? "" : raw.slice(qIndex + 1);
@@ -93,12 +93,42 @@ function parseRoute(): Route {
   return { view: "home" };
 }
 
+const NAVIGATE_EVENT = "app-navigate";
+
+// 画面内の移動は a 要素の既定動作に依存せず、この関数でルート状態を
+// 直接切り替える。あわせて URL のハッシュを同期し、戻る・進むや
+// 再読み込みでも同じ画面が出る形を保つ。ハッシュ代入で発火する
+// hashchange は同じルートへの切り替えとして冪等に扱われる。
+function navigate(target: string) {
+  const normalized = target.startsWith("#") ? target : `#${target}`;
+  window.dispatchEvent(
+    new CustomEvent<string>(NAVIGATE_EVENT, { detail: normalized }),
+  );
+  if (window.location.hash !== normalized) {
+    window.location.hash = normalized;
+  }
+}
+
 function useRoute(): Route {
   const [route, setRoute] = useState<Route>(() => parseRoute());
   useEffect(() => {
     const onChange = () => setRoute(parseRoute());
+    const onNavigate = (e: Event) => {
+      const detail = (e as CustomEvent<string>).detail;
+      if (typeof detail === "string") {
+        setRoute(parseRoute(detail));
+      } else {
+        setRoute(parseRoute());
+      }
+    };
     window.addEventListener("hashchange", onChange);
-    return () => window.removeEventListener("hashchange", onChange);
+    window.addEventListener("popstate", onChange);
+    window.addEventListener(NAVIGATE_EVENT, onNavigate);
+    return () => {
+      window.removeEventListener("hashchange", onChange);
+      window.removeEventListener("popstate", onChange);
+      window.removeEventListener(NAVIGATE_EVENT, onNavigate);
+    };
   }, []);
   return route;
 }
@@ -295,11 +325,14 @@ function MenuTree({
           const active = isActiveCategory(route, cat);
           return (
             <div key={cat.key} className="mb-1">
-              <a
-                href={categoryHref(cat.key)}
-                onClick={onNavigate}
+              <button
+                type="button"
+                onClick={() => {
+                  navigate(categoryHref(cat.key));
+                  onNavigate?.();
+                }}
                 aria-current={active ? "page" : undefined}
-                className={`flex items-baseline justify-between gap-2 px-4 py-3 text-[15px] font-bold ${
+                className={`flex w-full items-baseline justify-between gap-2 px-4 py-3 text-left text-[15px] font-bold ${
                   active ? "border-l-4 border-[var(--warn)]" : "border-l-4 border-transparent"
                 }`}
                 style={{ background: "var(--band)", color: "var(--band-text)" }}
@@ -308,19 +341,22 @@ function MenuTree({
                 {cat.count !== null && (
                   <span className="text-lg tabular-nums">{cat.count}</span>
                 )}
-              </a>
+              </button>
               {cat.items.length > 0 && (
                 <ul className="border-b border-[var(--border)] py-1">
                   {cat.items.map((item) => (
                     <li key={item.key}>
-                      <a
-                        href={categoryHref(cat.key)}
-                        onClick={onNavigate}
-                        className="flex items-baseline justify-between gap-2 py-2 pr-4 pl-8 text-sm text-[var(--text)]"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigate(categoryHref(cat.key));
+                          onNavigate?.();
+                        }}
+                        className="flex w-full items-baseline justify-between gap-2 py-2 pr-4 pl-8 text-left text-sm text-[var(--text)]"
                       >
                         <span>{item.label}</span>
                         <span className="font-semibold tabular-nums">{item.count}</span>
-                      </a>
+                      </button>
                     </li>
                   ))}
                 </ul>
@@ -345,7 +381,7 @@ function SearchBox({ initial, dark }: { initial: string; dark?: boolean }) {
     e.preventDefault();
     const q = value.trim();
     if (!q) return;
-    window.location.hash = `/search?q=${encodeURIComponent(q)}`;
+    navigate(`/search?q=${encodeURIComponent(q)}`);
   };
   return (
     <form onSubmit={onSubmit} className="flex min-w-0 flex-1 items-center gap-2" role="search">
@@ -414,12 +450,13 @@ function BigCount({
   );
   if (href) {
     return (
-      <a
-        href={href}
-        className="block rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3"
+      <button
+        type="button"
+        onClick={() => navigate(href)}
+        className="block w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3 text-left"
       >
         {inner(false)}
-      </a>
+      </button>
     );
   }
   // リンクでない件数は、押せないことが見た目で分かるように、破線の枠と
@@ -741,9 +778,16 @@ function HomeView({ home }: { home: HomeResponse }) {
             </div>
             <p className="mt-2 text-sm text-[var(--dim)]">
               {decisionHref("past") ? (
-                <a href={decisionHref("past")} className="underline">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = decisionHref("past");
+                    if (target) navigate(target);
+                  }}
+                  className="min-h-0 underline"
+                >
                   決着済み：{data.decision.settled}件
-                </a>
+                </button>
               ) : (
                 <>決着済み：{data.decision.settled}件</>
               )}
@@ -828,9 +872,10 @@ function SubTabs({
       aria-label="この分類の画面の切り替え"
     >
       {subs.map((s) => (
-        <a
+        <button
+          type="button"
           key={s.id}
-          href={categoryHref(categoryKey, s.id)}
+          onClick={() => navigate(categoryHref(categoryKey, s.id))}
           aria-current={active === s.id ? "page" : undefined}
           className={`rounded-md px-3 py-1.5 text-sm font-bold ${
             active === s.id
@@ -839,7 +884,7 @@ function SubTabs({
           }`}
         >
           {s.label}
-        </a>
+        </button>
       ))}
     </div>
   );
@@ -1438,9 +1483,13 @@ function DecisionOps({
           不要になった
         </button>
         {!hideDetailLink && (
-          <a href={itemHref(item.id)} className={BTN_LINK}>
+          <button
+            type="button"
+            onClick={() => navigate(itemHref(item.id))}
+            className={BTN_LINK}
+          >
             詳細を見る
-          </a>
+          </button>
         )}
       </div>
       {form && (
@@ -1646,9 +1695,13 @@ function SwipeView({ items }: { items: Item[] }) {
           >
             <CardBody item={current} />
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <a href={itemHref(current.id)} className={BTN_LINK}>
+              <button
+                type="button"
+                onClick={() => navigate(itemHref(current.id))}
+                className={BTN_LINK}
+              >
                 詳細を見る
-              </a>
+              </button>
               {current.assignee_chat_uuid !== "" ? (
                 <a
                   href={chatJumpUrl(current.assignee_chat_uuid)}
@@ -1833,9 +1886,7 @@ function DecisionView({
   const handleTabSelect = (t: DecisionTab) => {
     setTabChoice(t);
     const target = categoryHref(cat?.key ?? "決裁事項", t);
-    if (window.location.hash !== target) {
-      window.location.hash = target;
-    }
+    navigate(target);
   };
 
   return (
@@ -1947,9 +1998,9 @@ function DecisionBody({
           <ul className="divide-y divide-[var(--border)] rounded-lg border border-[var(--border)] bg-[var(--surface)]">
             {recommended.map((item) => (
               <li key={item.id} className="px-4 py-3">
-                <a href={itemHref(item.id)} className="text-[15px] font-semibold underline">
+                <button type="button" onClick={() => navigate(itemHref(item.id))} className="text-left text-[15px] font-semibold underline">
                   {item.title}
-                </a>
+                </button>
                 <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
                   {item.recommendation}
                 </p>
@@ -1980,9 +2031,13 @@ function DecisionBody({
               >
                 <CardBody item={item} />
                 <div className="mt-3">
-                  <a href={itemHref(item.id)} className={BTN_LINK}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(itemHref(item.id))}
+                    className={BTN_LINK}
+                  >
                     詳細を見る
-                  </a>
+                  </button>
                 </div>
               </li>
             ))}
@@ -2043,9 +2098,13 @@ function WorkCard({ item }: { item: Item }) {
             質問する
           </a>
         )}
-        <a href={itemHref(item.id)} className={BTN_LINK}>
+        <button
+          type="button"
+          onClick={() => navigate(itemHref(item.id))}
+          className={BTN_LINK}
+        >
           詳細を見る
-        </a>
+        </button>
       </div>
     </li>
   );
@@ -2403,13 +2462,14 @@ export function App() {
           >
             MENU
           </button>
-          <a
-            href="#/"
+          <button
+            type="button"
+            onClick={() => navigate("#/")}
             aria-current={route.view === "home" ? "page" : undefined}
             className="shrink-0 px-2 py-1.5 text-[15px] font-bold"
           >
             入口
-          </a>
+          </button>
           <SearchBox initial={searchInitial} dark />
         </div>
       </header>
