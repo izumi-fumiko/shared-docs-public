@@ -1,0 +1,5 @@
+id: "custom.habitica"
+title: "Habitica"
+description: "Use Habitica through its registered API."
+include_in_prompt: true
+require_auth: true
