@@ -1,0 +1,78 @@
+{
+  "files": [
+    {
+      "file": "定時タスク_生成・反映・照合_1時間ごと.md",
+      "source": "/home/hatch/workspace/cron.d/hourly/kanri-mokuji-refresh__interval@1h.md",
+      "size": 7403,
+      "sha256": "8bd3175cb1b8e4e33a9ea50b8eda31b63424a2c8e834616b4e441bf03b0d9fa7"
+    },
+    {
+      "file": "定時タスク_決裁の取り込み_15分ごと.md",
+      "source": "/home/hatch/workspace/cron.d/minutely/kanri-mokuji-decision-intake__interval@15m.md",
+      "size": 3764,
+      "sha256": "1ee89636ec111b68933b12cc21f97763c837f33414cca6700e98a04b0e335778"
+    },
+    {
+      "file": "定時タスク_状態点検_30分ごと.md",
+      "source": "/home/hatch/workspace/cron.d/minutely/kanri-mokuji-status-check__interval@30m.md",
+      "size": 5990,
+      "sha256": "fa588b1a6f3758b60d5e9e07a72516cf3edf3b5e09f444d21813af962d55a77c"
+    },
+    {
+      "file": "PC側_stage0_final.py",
+      "source": "/tmp/kanri-scripts/stage0_final.py",
+      "size": 4424,
+      "sha256": "ea90c607321ece0807eb10bb85ed9a85c699ea9877c73f954683832a09eb7952"
+    },
+    {
+      "file": "PC側_stage1_gen.py",
+      "source": "/tmp/kanri-scripts/stage1_gen.py",
+      "size": 5239,
+      "sha256": "f16e3628eddc3b8460bbfac056e1a07b31d3d39c7493a3a132d79bf228b2d57c"
+    },
+    {
+      "file": "PC側_stage1_items.py",
+      "source": "/tmp/kanri-scripts/stage1_items.py",
+      "size": 5255,
+      "sha256": "cf4fec827074726f96098e76f06a84839a2648d821949d5445a54d55b79fc5f1"
+    },
+    {
+      "file": "VM側_読み直し照合_collate.py",
+      "source": "/home/hatch/workspace/チャットの作業フォルダ/管理目次スペースの運用/反映用束-2304/collate.py",
+      "size": 4583,
+      "sha256": "30ab7e083e9ab0b5b30f8897b27b4964fdd698de6975930b6df098eceb4bac8d"
+    },
+    {
+      "file": "読み直し照合の結果_2026-12-09_2304生成.md",
+      "source": "/home/hatch/workspace/チャットの作業フォルダ/管理目次スペースの運用/反映用束-2304/collation-result.md",
+      "size": 3406,
+      "sha256": "ed20d925d583e43b1f446eb5406f398b0dfc393b86db57648dc73d4c4dc92b8e"
+    }
+  ],
+  "mask_counts": {
+    "IPアドレス1": 1,
+    "チャットID1": 1,
+    "チャットID2": 6,
+    "アカウント名1": 17,
+    "人名2": 12,
+    "チャットID3": 2,
+    "チャットID4": 1,
+    "チャットID5": 1,
+    "チャットID6": 1,
+    "チャットID7": 1,
+    "チャットID8": 1,
+    "チャットID9": 1,
+    "チャットID10": 1,
+    "チャットID11": 1,
+    "チャットID12": 1,
+    "チャットID13": 1,
+    "チャットID14": 1,
+    "チャットID15": 1,
+    "チャットID16": 1,
+    "チャットID17": 1,
+    "チャットID18": 1,
+    "チャットID19": 1,
+    "チャットID20": 1,
+    "チャットID21": 1
+  }
+}

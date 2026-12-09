@@ -1,0 +1,545 @@
+{
+  "rows": [
+    {
+      "path": "AGENTS.md",
+      "size": 1068,
+      "sha256": "91dcc9f60559d38057b72738fa0e666e8a43f96b522bc50c21065813b32fd194",
+      "masked_sha256": "91dcc9f60559d38057b72738fa0e666e8a43f96b522bc50c21065813b32fd194",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "91dcc9f60559d38057b72738fa0e666e8a43f96b522bc50c21065813b32fd194",
+      "public_size": 1068,
+      "v18_status": "一致",
+      "v18_sha256": "91dcc9f60559d38057b72738fa0e666e8a43f96b522bc50c21065813b32fd194"
+    },
+    {
+      "path": "DATA-PLAN.md",
+      "size": 29362,
+      "sha256": "c92a7c31e6037676b2517a6ae5946f83c1be57804802c82e45f3e0cd55adf3ff",
+      "masked_sha256": "7558a9fc444831834c8721cccfafe21c341471452fcd467b85ae412c9abbcd16",
+      "masked": true,
+      "public_status": "不一致",
+      "public_sha256": "0c84a6f94be19867e369cd7ff84e2fc2312640822b5c930283e871507795c860",
+      "public_size": 13849,
+      "v18_status": "v18/treeに無し",
+      "v18_sha256": ""
+    },
+    {
+      "path": "bun.lock",
+      "size": 19190,
+      "sha256": "0b00400124fcf78a4440ecc83289d66e9b068b145122c0cd7aa9daf514cd668e",
+      "masked_sha256": "0b00400124fcf78a4440ecc83289d66e9b068b145122c0cd7aa9daf514cd668e",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "0b00400124fcf78a4440ecc83289d66e9b068b145122c0cd7aa9daf514cd668e",
+      "public_size": 19190,
+      "v18_status": "v18/treeに無し",
+      "v18_sha256": ""
+    },
+    {
+      "path": "bunfig.toml",
+      "size": 497,
+      "sha256": "77c99038fe2cbbdb274e3b324fc20cd0a02a3d3c1db2674d8703e0d2c8b7145e",
+      "masked_sha256": "77c99038fe2cbbdb274e3b324fc20cd0a02a3d3c1db2674d8703e0d2c8b7145e",
+      "masked": false,
+      "public_status": "公開資料に無し",
+      "public_sha256": "",
+      "public_size": null,
+      "v18_status": "一致",
+      "v18_sha256": "77c99038fe2cbbdb274e3b324fc20cd0a02a3d3c1db2674d8703e0d2c8b7145e"
+    },
+    {
+      "path": "client/build.mjs",
+      "size": 361,
+      "sha256": "e828666e5d505cbc481c7ddddd0d16000832fc26faf4177f3e312db2fdf1c4cc",
+      "masked_sha256": "e828666e5d505cbc481c7ddddd0d16000832fc26faf4177f3e312db2fdf1c4cc",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "e828666e5d505cbc481c7ddddd0d16000832fc26faf4177f3e312db2fdf1c4cc",
+      "public_size": 361,
+      "v18_status": "一致",
+      "v18_sha256": "e828666e5d505cbc481c7ddddd0d16000832fc26faf4177f3e312db2fdf1c4cc"
+    },
+    {
+      "path": "client/index.html",
+      "size": 595,
+      "sha256": "7dbf453322719ab1a2df17f27ed3ec57d4e986c8174211692ba1b0fff1e6418e",
+      "masked_sha256": "7dbf453322719ab1a2df17f27ed3ec57d4e986c8174211692ba1b0fff1e6418e",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "7dbf453322719ab1a2df17f27ed3ec57d4e986c8174211692ba1b0fff1e6418e",
+      "public_size": 595,
+      "v18_status": "一致",
+      "v18_sha256": "7dbf453322719ab1a2df17f27ed3ec57d4e986c8174211692ba1b0fff1e6418e"
+    },
+    {
+      "path": "client/src/App.tsx",
+      "size": 98393,
+      "sha256": "38116e0e44c73fddd6068c996369b865e26d0887188ced47baef853698a42004",
+      "masked_sha256": "d52cf21f689998a083fbdfa6905cefdb57104be51b377d5322da203b958476e8",
+      "masked": true,
+      "public_status": "不一致",
+      "public_sha256": "bb5ffc2cb68f5273439135e52337fe62c15ff6abb214880f06b9d24c8be0a2ef",
+      "public_size": 98636,
+      "v18_status": "一致",
+      "v18_sha256": "38116e0e44c73fddd6068c996369b865e26d0887188ced47baef853698a42004"
+    },
+    {
+      "path": "client/src/api.ts",
+      "size": 935,
+      "sha256": "b37eff4d0ae161ae983d7fe49eab48f352dd64b832deb93d6298d7e689885f69",
+      "masked_sha256": "b37eff4d0ae161ae983d7fe49eab48f352dd64b832deb93d6298d7e689885f69",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "b37eff4d0ae161ae983d7fe49eab48f352dd64b832deb93d6298d7e689885f69",
+      "public_size": 935,
+      "v18_status": "一致",
+      "v18_sha256": "b37eff4d0ae161ae983d7fe49eab48f352dd64b832deb93d6298d7e689885f69"
+    },
+    {
+      "path": "client/src/globals.d.ts",
+      "size": 24,
+      "sha256": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa",
+      "masked_sha256": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa",
+      "public_size": 24,
+      "v18_status": "一致",
+      "v18_sha256": "35d26ea66c86da9701e4f4b467913481ffeae910761cea34c775c5dacb7f8eaa"
+    },
+    {
+      "path": "client/src/main.tsx",
+      "size": 1151,
+      "sha256": "300d8cb852036ce595743f0941fe91a34f16714730d40718ff6712e6d9253b2a",
+      "masked_sha256": "300d8cb852036ce595743f0941fe91a34f16714730d40718ff6712e6d9253b2a",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "300d8cb852036ce595743f0941fe91a34f16714730d40718ff6712e6d9253b2a",
+      "public_size": 1151,
+      "v18_status": "一致",
+      "v18_sha256": "300d8cb852036ce595743f0941fe91a34f16714730d40718ff6712e6d9253b2a"
+    },
+    {
+      "path": "client/src/theme.css",
+      "size": 3033,
+      "sha256": "2040b1763b52340acf783e3c9bd86e6a83428f03d1bce265fd39edf0e11d5d98",
+      "masked_sha256": "2040b1763b52340acf783e3c9bd86e6a83428f03d1bce265fd39edf0e11d5d98",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "2040b1763b52340acf783e3c9bd86e6a83428f03d1bce265fd39edf0e11d5d98",
+      "public_size": 3033,
+      "v18_status": "一致",
+      "v18_sha256": "2040b1763b52340acf783e3c9bd86e6a83428f03d1bce265fd39edf0e11d5d98"
+    },
+    {
+      "path": "client/tsconfig.json",
+      "size": 430,
+      "sha256": "d9cc6609a832013b9cdb0d81c0c997a426e20b94c93fee3fa1472916bb42c971",
+      "masked_sha256": "d9cc6609a832013b9cdb0d81c0c997a426e20b94c93fee3fa1472916bb42c971",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "d9cc6609a832013b9cdb0d81c0c997a426e20b94c93fee3fa1472916bb42c971",
+      "public_size": 430,
+      "v18_status": "一致",
+      "v18_sha256": "d9cc6609a832013b9cdb0d81c0c997a426e20b94c93fee3fa1472916bb42c971"
+    },
+    {
+      "path": "drizzle/0001_initial.sql",
+      "size": 118,
+      "sha256": "f80c5bf6f7a9bf54eda650a2ac2fcc4390051e8c56a52d5be51e5cbf641b7ba9",
+      "masked_sha256": "f80c5bf6f7a9bf54eda650a2ac2fcc4390051e8c56a52d5be51e5cbf641b7ba9",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "f80c5bf6f7a9bf54eda650a2ac2fcc4390051e8c56a52d5be51e5cbf641b7ba9",
+      "public_size": 118,
+      "v18_status": "一致",
+      "v18_sha256": "f80c5bf6f7a9bf54eda650a2ac2fcc4390051e8c56a52d5be51e5cbf641b7ba9"
+    },
+    {
+      "path": "drizzle/0002_replace_entries_with_import_payload_tables.sql",
+      "size": 654,
+      "sha256": "d57a25813eabf79c50539aea6de7ce51b7f1e556004eb43349c9f3d77a035456",
+      "masked_sha256": "d57a25813eabf79c50539aea6de7ce51b7f1e556004eb43349c9f3d77a035456",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "d57a25813eabf79c50539aea6de7ce51b7f1e556004eb43349c9f3d77a035456",
+      "public_size": 654,
+      "v18_status": "一致",
+      "v18_sha256": "d57a25813eabf79c50539aea6de7ce51b7f1e556004eb43349c9f3d77a035456"
+    },
+    {
+      "path": "drizzle/0003_add_items_and_decisions_tables.sql",
+      "size": 1188,
+      "sha256": "6220a5eaec06e3e449cf407bbd12af59908994377e20ee64dd918e9aeacdbc86",
+      "masked_sha256": "6220a5eaec06e3e449cf407bbd12af59908994377e20ee64dd918e9aeacdbc86",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "6220a5eaec06e3e449cf407bbd12af59908994377e20ee64dd918e9aeacdbc86",
+      "public_size": 1188,
+      "v18_status": "一致",
+      "v18_sha256": "6220a5eaec06e3e449cf407bbd12af59908994377e20ee64dd918e9aeacdbc86"
+    },
+    {
+      "path": "drizzle/0004_add_refresh_record_table.sql",
+      "size": 264,
+      "sha256": "fbd8473a8056097a82fefed95ec859bd0c7354d3b3d47c9504af414ad9ddc48f",
+      "masked_sha256": "fbd8473a8056097a82fefed95ec859bd0c7354d3b3d47c9504af414ad9ddc48f",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "fbd8473a8056097a82fefed95ec859bd0c7354d3b3d47c9504af414ad9ddc48f",
+      "public_size": 264,
+      "v18_status": "一致",
+      "v18_sha256": "fbd8473a8056097a82fefed95ec859bd0c7354d3b3d47c9504af414ad9ddc48f"
+    },
+    {
+      "path": "drizzle/0005_add_items_batch_staging_tables.sql",
+      "size": 977,
+      "sha256": "762b510d001babb7b794179de1b83fd4b63729cc1a475533117611fa87618b5e",
+      "masked_sha256": "762b510d001babb7b794179de1b83fd4b63729cc1a475533117611fa87618b5e",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "762b510d001babb7b794179de1b83fd4b63729cc1a475533117611fa87618b5e",
+      "public_size": 977,
+      "v18_status": "一致",
+      "v18_sha256": "762b510d001babb7b794179de1b83fd4b63729cc1a475533117611fa87618b5e"
+    },
+    {
+      "path": "drizzle/0006_add_char_limits_and_rejected_items.sql",
+      "size": 433,
+      "sha256": "eaff08b24c4a9db8762a51a40c20080df5c30b0d3aea7a6a29ba867fda123cde",
+      "masked_sha256": "eaff08b24c4a9db8762a51a40c20080df5c30b0d3aea7a6a29ba867fda123cde",
+      "masked": false,
+      "public_status": "公開資料に無し",
+      "public_sha256": "",
+      "public_size": null,
+      "v18_status": "一致",
+      "v18_sha256": "eaff08b24c4a9db8762a51a40c20080df5c30b0d3aea7a6a29ba867fda123cde"
+    },
+    {
+      "path": "drizzle/0007_add_item_section_fields.sql",
+      "size": 777,
+      "sha256": "f290d95e6edf193bb614290df5e92c6b89f4568164226b2315f830897fea5e2e",
+      "masked_sha256": "f290d95e6edf193bb614290df5e92c6b89f4568164226b2315f830897fea5e2e",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "f290d95e6edf193bb614290df5e92c6b89f4568164226b2315f830897fea5e2e",
+      "public_size": 777,
+      "v18_status": "一致",
+      "v18_sha256": "f290d95e6edf193bb614290df5e92c6b89f4568164226b2315f830897fea5e2e"
+    },
+    {
+      "path": "drizzle/meta/_journal.json",
+      "size": 1149,
+      "sha256": "19ecde8177bde27a095b37d6d54485eff90e0c07903624f01e7fa09ba6c03e8d",
+      "masked_sha256": "19ecde8177bde27a095b37d6d54485eff90e0c07903624f01e7fa09ba6c03e8d",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "19ecde8177bde27a095b37d6d54485eff90e0c07903624f01e7fa09ba6c03e8d",
+      "public_size": 1149,
+      "v18_status": "v18/treeに無し",
+      "v18_sha256": ""
+    },
+    {
+      "path": "package.json",
+      "size": 947,
+      "sha256": "b9e8897db123d56329c062dc3e22c9720c05005e3152099308340e4a973ec90d",
+      "masked_sha256": "b9e8897db123d56329c062dc3e22c9720c05005e3152099308340e4a973ec90d",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "b9e8897db123d56329c062dc3e22c9720c05005e3152099308340e4a973ec90d",
+      "public_size": 947,
+      "v18_status": "一致",
+      "v18_sha256": "b9e8897db123d56329c062dc3e22c9720c05005e3152099308340e4a973ec90d"
+    },
+    {
+      "path": "server/src/actions.ts",
+      "size": 41516,
+      "sha256": "fef7d9ddef78d78658de4d8a08d316f68a67f882001056f156fe6e8bfd7e49a4",
+      "masked_sha256": "fef7d9ddef78d78658de4d8a08d316f68a67f882001056f156fe6e8bfd7e49a4",
+      "masked": false,
+      "public_status": "不一致",
+      "public_sha256": "7aa0c4355984de8a1335369413ba22bd294c4f9d2bffe73d9278097a564b42f7",
+      "public_size": 41530,
+      "v18_status": "一致",
+      "v18_sha256": "fef7d9ddef78d78658de4d8a08d316f68a67f882001056f156fe6e8bfd7e49a4"
+    },
+    {
+      "path": "server/src/schema.ts",
+      "size": 8951,
+      "sha256": "d27862a0db1aee7688b3d9abe0275fc0f1ee54b8ff96452c99df3492ca33190a",
+      "masked_sha256": "d27862a0db1aee7688b3d9abe0275fc0f1ee54b8ff96452c99df3492ca33190a",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "d27862a0db1aee7688b3d9abe0275fc0f1ee54b8ff96452c99df3492ca33190a",
+      "public_size": 8951,
+      "v18_status": "一致",
+      "v18_sha256": "d27862a0db1aee7688b3d9abe0275fc0f1ee54b8ff96452c99df3492ca33190a"
+    },
+    {
+      "path": "server/tsconfig.json",
+      "size": 343,
+      "sha256": "5698f6c130a85287640ab69e8ea859d49aba21266333a68494afc52e92c335a5",
+      "masked_sha256": "5698f6c130a85287640ab69e8ea859d49aba21266333a68494afc52e92c335a5",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "5698f6c130a85287640ab69e8ea859d49aba21266333a68494afc52e92c335a5",
+      "public_size": 343,
+      "v18_status": "一致",
+      "v18_sha256": "5698f6c130a85287640ab69e8ea859d49aba21266333a68494afc52e92c335a5"
+    },
+    {
+      "path": "space.json",
+      "size": 468,
+      "sha256": "89b9bed7aaacc532e74290e6cd438b606f417b0e1cedf8b534e86f0aa0a200b5",
+      "masked_sha256": "89b9bed7aaacc532e74290e6cd438b606f417b0e1cedf8b534e86f0aa0a200b5",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "89b9bed7aaacc532e74290e6cd438b606f417b0e1cedf8b534e86f0aa0a200b5",
+      "public_size": 468,
+      "v18_status": "v18/treeに無し",
+      "v18_sha256": ""
+    },
+    {
+      "path": "tsconfig.base.json",
+      "size": 635,
+      "sha256": "1000b5fb48cee172a53a1ad37c821330b3f48b227f4fc580070b393e1d80ba1f",
+      "masked_sha256": "1000b5fb48cee172a53a1ad37c821330b3f48b227f4fc580070b393e1d80ba1f",
+      "masked": false,
+      "public_status": "一致",
+      "public_sha256": "1000b5fb48cee172a53a1ad37c821330b3f48b227f4fc580070b393e1d80ba1f",
+      "public_size": 635,
+      "v18_status": "一致",
+      "v18_sha256": "1000b5fb48cee172a53a1ad37c821330b3f48b227f4fc580070b393e1d80ba1f"
+    }
+  ],
+  "public_only": [
+    {
+      "path": "client/dist/assets/index-ka90bhv2.js",
+      "size": 282912,
+      "sha256": "7ff382acf9d36d0c861bd7759016526ff8a7a7b4ec2880279edc6527ac2b1fd7"
+    },
+    {
+      "path": "client/dist/assets/index-m0vx7qjr.css",
+      "size": 27814,
+      "sha256": "793f8572ed34e132911e377602842786d856869fe3812b765cbb165884f5b0ca"
+    },
+    {
+      "path": "client/dist/index.html",
+      "size": 689,
+      "sha256": "bc05dfb1f677122d4614b636f27fa9464ae67fa508cd9a8a73a704f69497fb69"
+    },
+    {
+      "path": "画面と操作の資料.md",
+      "size": 7561,
+      "sha256": "585c1772ad0fb134428365652c7b999b68cd145a37f0df7288824d3fe49f00fe"
+    }
+  ],
+  "dist": [
+    {
+      "path": "client/dist/assets/index-e1g1z6gr.js",
+      "size": 283828,
+      "sha256": "3f49dc22659e3a629e37ef02c17185e46ec72fd021e05aea1cea29fba797eded"
+    },
+    {
+      "path": "client/dist/assets/index-t3rs1qaa.css",
+      "size": 28086,
+      "sha256": "7d33e93006cb1504ab7d5804c706a19520e12c403ce9dde93a99de2a757f245d"
+    },
+    {
+      "path": "client/dist/index.html",
+      "size": 689,
+      "sha256": "cc1caec1146df6c660e62d1569cd50e952d0794c295194cf77dfb8290c61248f"
+    },
+    {
+      "path": ".space-build/assets/index-e1g1z6gr.js",
+      "size": 283828,
+      "sha256": "3f49dc22659e3a629e37ef02c17185e46ec72fd021e05aea1cea29fba797eded"
+    },
+    {
+      "path": ".space-build/assets/index-t3rs1qaa.css",
+      "size": 28086,
+      "sha256": "7d33e93006cb1504ab7d5804c706a19520e12c403ce9dde93a99de2a757f245d"
+    },
+    {
+      "path": ".space-build/index.html",
+      "size": 689,
+      "sha256": "cc1caec1146df6c660e62d1569cd50e952d0794c295194cf77dfb8290c61248f"
+    },
+    {
+      "path": ".space-build/manifest.json",
+      "size": 210,
+      "sha256": "50eec0a31174f371a57186618c0708aff8a41dbf469dedeeeedc762ef697e5a6"
+    },
+    {
+      "path": "server/dist/actions.js",
+      "size": 229790,
+      "sha256": "0d889c1bcab6cde223ba7287f31992710ed6e777983131f8abeb178384967da5"
+    },
+    {
+      "path": "server/dist/actions.meta.json",
+      "size": 34281,
+      "sha256": "d33bcbfeb9b6d30f8f900978075364340d60d766f8b01bb9e55dfc9971b1204e"
+    }
+  ],
+  "mask_counts": {
+    "IPアドレス1": 4,
+    "人名1": 1,
+    "人名2": 21,
+    "人名3": 1
+  },
+  "v18_files_keys": [
+    ".space-build-cvm/index.html",
+    ".space-build-cvm/manifest.json",
+    ".space-build/assets/index-e1g1z6gr.js",
+    ".space-build/assets/index-t3rs1qaa.css",
+    ".space-build/index.html",
+    ".space-build/manifest.json",
+    "AGENTS.md",
+    "bunfig.toml",
+    "client/build.mjs",
+    "client/index.html",
+    "client/src/App.tsx",
+    "client/src/api.ts",
+    "client/src/globals.d.ts",
+    "client/src/main.tsx",
+    "client/src/theme.css",
+    "client/tsconfig.json",
+    "drizzle/0001_initial.sql",
+    "drizzle/0002_replace_entries_with_import_payload_tables.sql",
+    "drizzle/0003_add_items_and_decisions_tables.sql",
+    "drizzle/0004_add_refresh_record_table.sql",
+    "drizzle/0005_add_items_batch_staging_tables.sql",
+    "drizzle/0006_add_char_limits_and_rejected_items.sql",
+    "drizzle/0007_add_item_section_fields.sql",
+    "package.json",
+    "server/dist/actions.js",
+    "server/dist/actions.meta.json",
+    "server/src/actions.ts",
+    "server/src/schema.ts",
+    "server/tsconfig.json",
+    "tsconfig.base.json"
+  ],
+  "digest_cmp": [
+    [
+      ".space-build-cvm/index.html",
+      true
+    ],
+    [
+      ".space-build-cvm/manifest.json",
+      true
+    ],
+    [
+      ".space-build/assets/index-e1g1z6gr.js",
+      true
+    ],
+    [
+      ".space-build/assets/index-t3rs1qaa.css",
+      true
+    ],
+    [
+      ".space-build/index.html",
+      true
+    ],
+    [
+      ".space-build/manifest.json",
+      true
+    ],
+    [
+      "AGENTS.md",
+      true
+    ],
+    [
+      "bunfig.toml",
+      true
+    ],
+    [
+      "client/build.mjs",
+      true
+    ],
+    [
+      "client/index.html",
+      true
+    ],
+    [
+      "client/src/App.tsx",
+      true
+    ],
+    [
+      "client/src/api.ts",
+      true
+    ],
+    [
+      "client/src/globals.d.ts",
+      true
+    ],
+    [
+      "client/src/main.tsx",
+      true
+    ],
+    [
+      "client/src/theme.css",
+      true
+    ],
+    [
+      "client/tsconfig.json",
+      true
+    ],
+    [
+      "drizzle/0001_initial.sql",
+      true
+    ],
+    [
+      "drizzle/0002_replace_entries_with_import_payload_tables.sql",
+      true
+    ],
+    [
+      "drizzle/0003_add_items_and_decisions_tables.sql",
+      true
+    ],
+    [
+      "drizzle/0004_add_refresh_record_table.sql",
+      true
+    ],
+    [
+      "drizzle/0005_add_items_batch_staging_tables.sql",
+      true
+    ],
+    [
+      "drizzle/0006_add_char_limits_and_rejected_items.sql",
+      true
+    ],
+    [
+      "drizzle/0007_add_item_section_fields.sql",
+      true
+    ],
+    [
+      "package.json",
+      true
+    ],
+    [
+      "server/dist/actions.js",
+      true
+    ],
+    [
+      "server/dist/actions.meta.json",
+      true
+    ],
+    [
+      "server/src/actions.ts",
+      true
+    ],
+    [
+      "server/src/schema.ts",
+      true
+    ],
+    [
+      "server/tsconfig.json",
+      true
+    ],
+    [
+      "tsconfig.base.json",
+      true
+    ]
+  ]
+}

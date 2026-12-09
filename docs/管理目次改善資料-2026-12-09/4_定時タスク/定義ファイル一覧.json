@@ -1,0 +1,243 @@
+{
+  "伏せ字件数": {
+    "IPアドレス": 1,
+    "Discord数値ID": 3
+  },
+  "files": [
+    {
+      "id": "kanri-mokuji-refresh",
+      "source": "~/workspace/cron.d/hourly/kanri-mokuji-refresh__interval@1h.md",
+      "copy": "定義ファイル/kanri-mokuji-refresh.md",
+      "source_sha256": "8bd3175cb1b8e4e33a9ea50b8eda31b63424a2c8e834616b4e441bf03b0d9fa7",
+      "copy_sha256": "2bee9f39728edaf975db2f179f7add1bdeb1b4d47aff23cc95a4213152e410dd",
+      "source_bytes": 7403,
+      "redacted": true
+    },
+    {
+      "id": "kanri-mokuji-decision-intake",
+      "source": "~/workspace/cron.d/minutely/kanri-mokuji-decision-intake__interval@15m.md",
+      "copy": "定義ファイル/kanri-mokuji-decision-intake.md",
+      "source_sha256": "1ee89636ec111b68933b12cc21f97763c837f33414cca6700e98a04b0e335778",
+      "copy_sha256": "883a164771a22b8d9d6e17ec7a4029299849fdd1ab110091d50c87705f88f93a",
+      "source_bytes": 3764,
+      "redacted": false
+    },
+    {
+      "id": "day-schedule-build",
+      "source": "~/workspace/cron.d/daily/day-schedule-build__daily@00:00:00.md",
+      "copy": "定義ファイル/day-schedule-build.md",
+      "source_sha256": "7674443ad505e935a1a9ed1cc0b408f4c07a54b69e070362613ce7e3a3f07b3a",
+      "copy_sha256": "5262ced5a4911bf8ae02d62fb2665082d0790aabe74b159e9d31365150f65cf2",
+      "source_bytes": 6191,
+      "redacted": true
+    },
+    {
+      "id": "task-space-external-sync",
+      "source": "~/workspace/cron.d/hourly/task-space-external-sync__interval@1h.md",
+      "copy": "定義ファイル/task-space-external-sync.md",
+      "source_sha256": "be61c5a003bfd86ff6e700f21d74cb7441dadd354590ae7edcf3b0407ac2a0e8",
+      "copy_sha256": "f87ef60f856a74c5e81beec30d9785032692f23b4a4389d481912caaeaf11d0f",
+      "source_bytes": 6644,
+      "redacted": false
+    },
+    {
+      "id": "status-board-morning-reset",
+      "source": "~/workspace/goals/morning-reset-for-bathing-and-location-status/crons/daily/status-board-morning-reset__daily@07:00:00.md",
+      "copy": "定義ファイル/status-board-morning-reset.md",
+      "source_sha256": "093e4f224a29c411b0098d61a45ff7951482512a969dae89f14cf01da64cdcba",
+      "copy_sha256": "709125af7cde6b4e8b6ba8391af378b3004e2fc617498e895ded6e332b94cc0a",
+      "source_bytes": 3354,
+      "redacted": false
+    },
+    {
+      "id": "status-board-to-space-sync",
+      "source": "~/workspace/cron.d/daily/status-board-to-space-sync__daily@09:00:00.md",
+      "copy": "定義ファイル/status-board-to-space-sync.md",
+      "source_sha256": "3b0084ec82e3e1b0697952996dc5de95903ca615dff77820fba69c0af0100b83",
+      "copy_sha256": "f2f7874ad5110ce1d7cca7aac2780798b66d78df3823453caef6cff515902b30",
+      "source_bytes": 2814,
+      "redacted": false
+    },
+    {
+      "id": "kanri-mokuji-status-check",
+      "source": "~/workspace/cron.d/minutely/kanri-mokuji-status-check__interval@30m.md",
+      "copy": "定義ファイル/kanri-mokuji-status-check.md",
+      "source_sha256": "fa588b1a6f3758b60d5e9e07a72516cf3edf3b5e09f444d21813af962d55a77c",
+      "copy_sha256": "00325aeef631695b87e03df8e1c5555dacbb9e000e65b0b677c008b2fc08142f",
+      "source_bytes": 5990,
+      "redacted": false
+    },
+    {
+      "id": "registry-decision-sync",
+      "source": "~/workspace/cron.d/daily/registry-decision-sync__daily@09:00:00.md",
+      "copy": "定義ファイル/registry-decision-sync.md",
+      "source_sha256": "4b7d5e9253747cf392b00b89fb54f07f21f2eb0daf1a6845aceb817fe3dca8a3",
+      "copy_sha256": "dffcbd74cbe8ec369b84f8b2cc70e4d90e9a6ddd5ee7256c45eb0a189a9a9253",
+      "source_bytes": 3524,
+      "redacted": true
+    },
+    {
+      "id": "routine-ops-display-check",
+      "source": "~/workspace/cron.d/daily/routine-ops-display-check__daily@10:00:00.md",
+      "copy": "定義ファイル/routine-ops-display-check.md",
+      "source_sha256": "100f1316fe07d90886c95d8389930b03d4680b24f23fcb71950f4b72a8413682",
+      "copy_sha256": "6ad8d3ebb88dcba3b9c244e3700d175f3ee27fa4a45b5bef91cb64adffecd7a1",
+      "source_bytes": 2956,
+      "redacted": true
+    },
+    {
+      "id": "inspection-reconciliation",
+      "source": "~/workspace/cron.d/minutely/inspection-reconciliation__interval@30m.md",
+      "copy": "定義ファイル/inspection-reconciliation.md",
+      "source_sha256": "17ef678888c348b280c0a34aaf1d8493daec9397ff319f27ab871be2e1cc6290",
+      "copy_sha256": "e7528a4673357c02de7f527010460af7bfab397cf17b233ef375c68371caafa1",
+      "source_bytes": 2673,
+      "redacted": false
+    },
+    {
+      "id": "reading-today-sync",
+      "source": "~/workspace/cron.d/minutely/reading-today-sync__interval@30m.md",
+      "copy": "定義ファイル/reading-today-sync.md",
+      "source_sha256": "2c19eff52b8fe7b6fd4bd5f7fc4ade797dd378351bea6be379e8470d57d0af2c",
+      "copy_sha256": "6f9df8d80c1a70eaf6498f7c2f3a952693b0b078e132b565efaac190de6f1c83",
+      "source_bytes": 5340,
+      "redacted": false
+    },
+    {
+      "id": "vaultview-export",
+      "source": "~/workspace/goals/goal-14/crons/minutely/vaultview-export__interval@10m.md",
+      "copy": "定義ファイル/vaultview-export.md",
+      "source_sha256": "75d143f04df1ec663072e6b2add048ccce2c9e2695be3984dcd360179ac6e10d",
+      "copy_sha256": "0eee12c4deee96378f17f208c36c543fc91c95e5ba58c784dcd475a9055fb6a1",
+      "source_bytes": 2055,
+      "redacted": true
+    },
+    {
+      "id": "daily-diary-sorting",
+      "source": "~/workspace/goals/daily-diary-sorting/crons/daily/daily-diary-sorting__daily@00:00:00.md",
+      "copy": "定義ファイル/daily-diary-sorting.md",
+      "source_sha256": "97dbd8e70dc8327187c597579b070aa9f0cea8538f16237c66a39324e8d19c3e",
+      "copy_sha256": "6de1e6f33ae75a0138b5064a2097668421de7f7c01712eb61a5fb6d49109e3b5",
+      "source_bytes": 8398,
+      "redacted": false
+    },
+    {
+      "id": "contact-folder-check",
+      "source": "~/workspace/goals/daily-diary-sorting/crons/daily/contact-folder-check__daily@01:00:00.md",
+      "copy": "定義ファイル/contact-folder-check.md",
+      "source_sha256": "7bbe856cf61fcbd4c5888c5bd5461334282b3f81500521001e2166a33f0aa9a6",
+      "copy_sha256": "d4d090e5d9abae7904d6d219bd19b7d12ae404b25f4cfd5d1d969b1c74047c02",
+      "source_bytes": 2419,
+      "redacted": false
+    },
+    {
+      "id": "git-weekly-save",
+      "source": "~/workspace/goals/muse-records-git-and-obsidian-backup/crons/weekly/git-weekly-save__weekly@Sun-22:00:00.md",
+      "copy": "定義ファイル/git-weekly-save.md",
+      "source_sha256": "44bac491a7710052fae3e86963246f5364cc3fc4f47da4003f4ba53de0aa9e71",
+      "copy_sha256": "e57630cb24aa01add71856ac9380110795bbe5c526b8a6a5cf4215c955ff8ba2",
+      "source_bytes": 8426,
+      "redacted": true
+    },
+    {
+      "id": "resident-files-weekly-check",
+      "source": "~/workspace/goals/goal-2/crons/weekly/resident-files-weekly-check__weekly@Sun-21:00:00.md",
+      "copy": "定義ファイル/resident-files-weekly-check.md",
+      "source_sha256": "d4144166628b08acceb231a3c61b74398d70052a68723780533ea3a997f13a45",
+      "copy_sha256": "0127a7b45d67c07962fd66354983f6ea7402729b86f87a96e599d8fa2efa382e",
+      "source_bytes": 2610,
+      "redacted": false
+    },
+    {
+      "id": "records-monthly-inspection",
+      "source": "~/workspace/goals/r000142/crons/monthly/records-monthly-inspection__monthly@1-09:00:00_user_current.md",
+      "copy": "定義ファイル/records-monthly-inspection.md",
+      "source_sha256": "1adee2b80c68a9391fa11bcd68e7cb2761db43466408651213645e8b69083408",
+      "copy_sha256": "24afd7062de778ac8a82c77534753603db0d55faea70f624ff459db0dc75fd48",
+      "source_bytes": 3997,
+      "redacted": false
+    },
+    {
+      "id": "uncollected-sweep-0900",
+      "source": "~/workspace/cron.d/daily/uncollected-sweep-0900__daily@09:00:00.md",
+      "copy": "定義ファイル/uncollected-sweep-0900.md",
+      "source_sha256": "aeb112eaf614d7e5e32f1e8689f14270d310e97b00492096d715efc1b49c41b0",
+      "copy_sha256": "06431203595c2e12f0c824800d2448410b1a926bc8bf5d54cdf4f15033889b08",
+      "source_bytes": 2015,
+      "redacted": false
+    },
+    {
+      "id": "uncollected-sweep-1500",
+      "source": "~/workspace/cron.d/daily/uncollected-sweep-1500__daily@15:00:00.md",
+      "copy": "定義ファイル/uncollected-sweep-1500.md",
+      "source_sha256": "0bb2af6c4220ff60276576c80c6fc79c4381a884bfc9e592f5a6b1c0ee9d2a3a",
+      "copy_sha256": "f726ce90759635720422bdd0150827148f5d2d84992a584de7688ee8b7c1b5d4",
+      "source_bytes": 2016,
+      "redacted": false
+    },
+    {
+      "id": "uncollected-sweep-2100",
+      "source": "~/workspace/cron.d/daily/uncollected-sweep-2100__daily@21:00:00.md",
+      "copy": "定義ファイル/uncollected-sweep-2100.md",
+      "source_sha256": "bfed4f16448e6ce1e56e1374d6908c41d8f983a2dc8ef7f2c8159001931c2703",
+      "copy_sha256": "5fe86d9ee945fc5a66d41768fcad491424af3723246ad9008d30f9e065f4fdf4",
+      "source_bytes": 2016,
+      "redacted": false
+    },
+    {
+      "id": "suriawase-meeting-daily",
+      "source": "~/workspace/goals/information-network-meeting-and-organization-information-cleanup/crons/daily/suriawase-meeting-daily__daily@08:00:00.md",
+      "copy": "定義ファイル/suriawase-meeting-daily.md",
+      "source_sha256": "6a17aa85027b4777f0056c7ebb43cc53b8c3508ea900f3e14e56e6b279cefc82",
+      "copy_sha256": "e17376089c95914bfa4dac00b57960b7d2d4aa69c4b32bc88edaca4cb71709f9",
+      "source_bytes": 2533,
+      "redacted": false
+    },
+    {
+      "id": "report-batch-delivery",
+      "source": "~/workspace/cron.d/minutely/report-batch-delivery__interval@30m.md",
+      "copy": "定義ファイル/report-batch-delivery.md",
+      "source_sha256": "bbab57a7eb5076196c7f0c95cb305b4af979303fe696c2cee7ece6ac02239a76",
+      "copy_sha256": "94875bba45926b8bc848c252f5ba43d509650fa672944961978e81e9aed91d41",
+      "source_bytes": 3541,
+      "redacted": true
+    },
+    {
+      "id": "hook-status-board-change-sync-def",
+      "source": "~/hooks/definitions/status-board-change-sync.json",
+      "copy": "定義ファイル/hook-status-board-change-sync-def.json",
+      "source_sha256": "a86e93cad306ddc2b96625972c15227165fa29281548a1d085fbb703cf532898",
+      "copy_sha256": "1faeb41135c410018b679f99fcd870089879481a9619c093823507edda8d7e92",
+      "source_bytes": 4927,
+      "redacted": false
+    },
+    {
+      "id": "hook-status-board-change-sync-script",
+      "source": "~/hooks/scripts/status-board-change.sh",
+      "copy": "定義ファイル/hook-status-board-change-sync-script.sh",
+      "source_sha256": "d43f463c4664e3b4f84ecd1ffb8ae51523cb2c8f07238d793f22d06e864031b0",
+      "copy_sha256": "d43f463c4664e3b4f84ecd1ffb8ae51523cb2c8f07238d793f22d06e864031b0",
+      "source_bytes": 1559,
+      "redacted": false
+    },
+    {
+      "id": "hook-space-desktop-sync-watch-def",
+      "source": "~/hooks/definitions/space-desktop-sync-watch.json",
+      "copy": "定義ファイル/hook-space-desktop-sync-watch-def.json",
+      "source_sha256": "5d3e186f1cc721cea50d22d4ae72e2f5743b0faf488aba6f980daf555f4eb955",
+      "copy_sha256": "18c202f50067d23cfec6b49f6f674018cef2f714c105787a1f2ba6445343ebfd",
+      "source_bytes": 4749,
+      "redacted": true
+    },
+    {
+      "id": "hook-space-desktop-sync-watch-script",
+      "source": "~/hooks/scripts/space-desktop-sync-watch.sh",
+      "copy": "定義ファイル/hook-space-desktop-sync-watch-script.sh",
+      "source_sha256": "38611d0eb7651e044b964c4c84845cd4a8db2e25d45708f089923edec0de54e0",
+      "copy_sha256": "caaa137e99cf460c72498eea1f67183fc47021399a5aa16510376521010db35c",
+      "source_bytes": 2377,
+      "redacted": true
+    }
+  ],
+  "_note": "copy_sha256 は伏せ字適用後のコピーのハッシュ（2026-12-09 調整役がUUIDとプロキシ名の伏せ字を適用し再計算）。source_sha256 は取得元の元のハッシュ。"
+}
