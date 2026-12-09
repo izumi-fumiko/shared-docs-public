@@ -1,0 +1,257 @@
+diff -ru "\346\233\264\346\226\260\350\250\230\351\214\262/2026-12-09_\347\256\241\347\220\206\347\233\256\346\254\241\351\240\205\347\233\256\347\224\273\351\235\242_\350\252\255\343\201\277\343\202\204\343\201\231\343\201\225\343\201\256\347\233\264\343\201\227/\345\244\211\346\233\264\345\211\215/client/src/App.tsx" "\346\233\264\346\226\260\350\250\230\351\214\262/2026-12-09_\347\256\241\347\220\206\347\233\256\346\254\241\351\240\205\347\233\256\347\224\273\351\235\242_\350\252\255\343\201\277\343\202\204\343\201\231\343\201\225\343\201\256\347\233\264\343\201\227/\345\244\211\346\233\264\345\276\214/client/src/App.tsx"
+--- "\346\233\264\346\226\260\350\250\230\351\214\262/2026-12-09_\347\256\241\347\220\206\347\233\256\346\254\241\351\240\205\347\233\256\347\224\273\351\235\242_\350\252\255\343\201\277\343\202\204\343\201\231\343\201\225\343\201\256\347\233\264\343\201\227/\345\244\211\346\233\264\345\211\215/client/src/App.tsx"	2026-12-09 13:04:18.110314872 +0000
++++ "\346\233\264\346\226\260\350\250\230\351\214\262/2026-12-09_\347\256\241\347\220\206\347\233\256\346\254\241\351\240\205\347\233\256\347\224\273\351\235\242_\350\252\255\343\201\277\343\202\204\343\201\231\343\201\225\343\201\256\347\233\264\343\201\227/\345\244\211\346\233\264\345\276\214/client/src/App.tsx"	2026-12-09 13:04:18.209763838 +0000
+@@ -1171,9 +1171,11 @@
+   );
+ }
+ 
++// カードの並び: 題名、状態の印、決めることの要約（判断点の最初の文）、
++// 見出し付きの推奨と根拠、案と材料の順。推奨の段落を題名の直下に
++// 見出しなしで出す形にはしない。各欄はラベルを上に置き本文は全幅で出す。
+ function CardBody({ item, limitInfo }: { item: Item; limitInfo?: LimitInfo }) {
+-  const summary =
+-    item.recommendation !== "" ? item.recommendation : item.decision_point;
++  const decisionSummary = splitSentences(item.decision_point)[0] ?? "";
+   return (
+     <>
+       <div className="flex flex-wrap items-start justify-between gap-2">
+@@ -1187,67 +1189,65 @@
+           </span>
+         )}
+       </div>
+-      {summary !== "" && (
+-        <p className="mt-1 text-[15px] leading-relaxed">
+-          {summary}
+-          {limitInfo && item.recommendation !== "" && (
+-            <FieldCount
+-              value={item.recommendation}
+-              limit={limitInfo.limits.recommendation}
+-            />
+-          )}
+-        </p>
++      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
++        <StateBadge state={item.state} />
++        <span>担当：{item.assignee}</span>
++      </div>
++      {decisionSummary !== "" && (
++        <div className="mt-3">
++          <p className="text-xs font-bold text-[var(--dim)]">決めること</p>
++          <p className="mt-0.5 text-[15px] leading-relaxed">
++            {decisionSummary}
++            {limitInfo && (
++              <FieldCount
++                value={item.decision_point}
++                limit={limitInfo.limits.decision_point}
++              />
++            )}
++          </p>
++        </div>
+       )}
+-      <dl className="mt-2 space-y-1 text-sm">
+-        {item.decision_point !== "" && (
+-          <div className="flex gap-2">
+-            <dt className="shrink-0 font-bold text-[var(--dim)]">決めること</dt>
+-            <dd>
+-              {item.decision_point}
+-              {limitInfo && (
+-                <FieldCount
+-                  value={item.decision_point}
+-                  limit={limitInfo.limits.decision_point}
+-                />
+-              )}
+-            </dd>
+-          </div>
+-        )}
+-        {(item.options.length > 0 || item.record_url !== "") && (
+-          <div className="flex gap-2">
+-            <dt className="shrink-0 font-bold text-[var(--dim)]">案と材料</dt>
+-            <dd>
+-              {item.options.map((opt, i) => (
+-                <span key={i}>
+-                  {i > 0 && "／"}
+-                  {opt}
+-                  {limitInfo && (
+-                    <FieldCount value={opt} limit={limitInfo.limits.option} />
+-                  )}
+-                </span>
+-              ))}
+-              {item.options.length > 0 && item.record_url !== "" && "　"}
+-              {item.record_url !== "" && (
+-                <a
+-                  href={item.record_url}
+-                  target="_blank"
+-                  rel="noreferrer"
+-                  className="underline"
+-                >
+-                  材料の記録
+-                </a>
+-              )}
+-            </dd>
+-          </div>
+-        )}
+-        <div className="flex gap-2">
+-          <dt className="shrink-0 font-bold text-[var(--dim)]">状態</dt>
+-          <dd className="flex flex-wrap items-center gap-2">
+-            <StateBadge state={item.state} />
+-            <span>担当：{item.assignee}</span>
+-          </dd>
++      {item.recommendation !== "" && (
++        <div className="mt-3">
++          <p className="text-xs font-bold text-[var(--dim)]">推奨と根拠</p>
++          <p className="mt-0.5 text-[15px] leading-relaxed">
++            {item.recommendation}
++            {limitInfo && (
++              <FieldCount
++                value={item.recommendation}
++                limit={limitInfo.limits.recommendation}
++              />
++            )}
++          </p>
+         </div>
+-      </dl>
++      )}
++      {(item.options.length > 0 || item.record_url !== "") && (
++        <div className="mt-3 text-sm">
++          <p className="text-xs font-bold text-[var(--dim)]">案と材料</p>
++          <p className="mt-0.5 leading-relaxed">
++            {item.options.map((opt, i) => (
++              <span key={i}>
++                {i > 0 && "／"}
++                {opt}
++                {limitInfo && (
++                  <FieldCount value={opt} limit={limitInfo.limits.option} />
++                )}
++              </span>
++            ))}
++            {item.options.length > 0 && item.record_url !== "" && "　"}
++            {item.record_url !== "" && (
++              <a
++                href={item.record_url}
++                target="_blank"
++                rel="noreferrer"
++                className="underline"
++              >
++                材料の記録
++              </a>
++            )}
++          </p>
++        </div>
++      )}
+       <OpsSections item={item} />
+     </>
+   );
+@@ -2111,7 +2111,12 @@
+   );
+ }
+ 
++// 作業カードの並びも決裁カードと同じく、題名、状態の印、要約の順。
++// 要約は summary（無ければ判断点）の最初の文。各欄はラベルを上に置き
++// 本文は全幅で出す。
+ function WorkCard({ item }: { item: Item }) {
++  const summarySource = item.summary !== "" ? item.summary : item.decision_point;
++  const summary = splitSentences(summarySource)[0] ?? "";
+   return (
+     <li className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
+       <div className="flex flex-wrap items-start justify-between gap-2">
+@@ -2125,33 +2130,39 @@
+           </span>
+         )}
+       </div>
+-      <dl className="mt-2 space-y-1 text-sm">
+-        <div className="flex gap-2">
+-          <dt className="shrink-0 font-bold text-[var(--dim)]">状態</dt>
+-          <dd className="flex flex-wrap items-center gap-2">
+-            <StateBadge state={item.state} />
+-            <span>担当：{item.assignee}</span>
+-          </dd>
+-        </div>
+-        {item.waiting_on !== "" && (
+-          <div className="flex gap-2">
+-            <dt className="shrink-0 font-bold text-[var(--dim)]">待ちの相手</dt>
+-            <dd>{item.waiting_on}</dd>
+-          </div>
+-        )}
+-        {item.blocked_by !== "" && (
+-          <div className="flex gap-2">
+-            <dt className="shrink-0 font-bold text-[var(--dim)]">止めている作業</dt>
+-            <dd>{item.blocked_by}</dd>
+-          </div>
+-        )}
+-        {item.completed_on !== "" && (
+-          <div className="flex gap-2">
+-            <dt className="shrink-0 font-bold text-[var(--dim)]">完了日</dt>
+-            <dd>{item.completed_on}</dd>
+-          </div>
+-        )}
+-      </dl>
++      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
++        <StateBadge state={item.state} />
++        <span>担当：{item.assignee}</span>
++      </div>
++      {summary !== "" && (
++        <p className="mt-2 text-[15px] leading-relaxed">{summary}</p>
++      )}
++      {(item.waiting_on !== "" ||
++        item.blocked_by !== "" ||
++        item.completed_on !== "") && (
++        <dl className="mt-3 space-y-2 text-sm">
++          {item.waiting_on !== "" && (
++            <div>
++              <dt className="text-xs font-bold text-[var(--dim)]">待ちの相手</dt>
++              <dd className="mt-0.5">{item.waiting_on}</dd>
++            </div>
++          )}
++          {item.blocked_by !== "" && (
++            <div>
++              <dt className="text-xs font-bold text-[var(--dim)]">
++                止めている作業
++              </dt>
++              <dd className="mt-0.5">{item.blocked_by}</dd>
++            </div>
++          )}
++          {item.completed_on !== "" && (
++            <div>
++              <dt className="text-xs font-bold text-[var(--dim)]">完了日</dt>
++              <dd className="mt-0.5">{item.completed_on}</dd>
++            </div>
++          )}
++        </dl>
++      )}
+       <div className="mt-3 flex flex-wrap items-center gap-2">
+         {item.assignee_chat_uuid !== "" && (
+           <a
+@@ -2218,11 +2229,13 @@
+   );
+ }
+ 
++// 項目画面上部の欄。ラベルは本文の上に置き、本文は全幅で出す
++// （ラベルを左に横置きして本文を右の狭い列に入れる形にはしない）。
+ function DetailRow({ label, children }: { label: string; children: ReactNode }) {
+   return (
+-    <div className="flex gap-3">
+-      <dt className="w-24 shrink-0 font-bold text-[var(--dim)]">{label}</dt>
+-      <dd className="min-w-0">{children}</dd>
++    <div>
++      <dt className="text-xs font-bold text-[var(--dim)]">{label}</dt>
++      <dd className="mt-0.5 min-w-0">{children}</dd>
+     </div>
+   );
+ }
+@@ -2245,7 +2258,7 @@
+   const sentences = splitSentences(text);
+   if (sentences.length === 0) return null;
+   return (
+-    <div className="space-y-1.5">
++    <div className="space-y-2">
+       {sentences.map((s, i) => (
+         <p key={i}>{s}</p>
+       ))}
+@@ -2369,7 +2382,7 @@
+           </span>
+         </p>
+       )}
+-      <dl className="mt-4 space-y-2 text-[15px]">
++      <dl className="mt-4 space-y-3 text-[15px] leading-relaxed">
+         <DetailRow label="状態">
+           <StateBadge state={item.state} />
+         </DetailRow>
