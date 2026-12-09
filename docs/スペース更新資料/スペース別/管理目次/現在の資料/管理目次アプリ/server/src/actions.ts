@@ -9,6 +9,8 @@
 //   importtoday  今日の予定と現在の状態を受け取り保存する
 //   importitems  項目データ (決裁・作業などの項目一覧) を受け取り保存する
 //   importitemsbatch 項目データを分割した束で受け取り、全部の束が揃った時点で置き換える
+//   getcharlimits 文字数の上限の設定の現在の値を返す
+//   setcharlimits 文字数の上限の設定を保存する
 //   listitems    保存済みの項目を分類と状態で引く
 //   recorddecision 決裁の操作を決裁の記録として保存する
 //   canceldecision 決裁の記録を取り消し済みにする (行は残す)
@@ -18,7 +20,7 @@
 //   gethome      保存済みの生成データ1と今日の予定と現在の状態を返す
 //   search       docs の題名と本文を引く (最大50件)
 
-import { defineAction, z, type ActionsModule } from "@hatch/space-sdk";
+import { defineAction, z, type ActionsModule, type Ctx } from "@hatch/space-sdk";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
 import * as schema from "./schema";
@@ -103,6 +105,41 @@ const refreshRecordSchema = z.object({
 
 const searchStateSchema = z.enum(["最新", "未反映", "異常"]);
 
+// Character limits for the item text fields. The count is the number of
+// code points (a newline counts as one character). decision_point and
+// recommendation are limited as whole fields; option is limited per
+// single option entry. Defaults apply until setcharlimits stores a row.
+const charLimitsSchema = z.object({
+  decision_point: z.number(),
+  recommendation: z.number(),
+  option: z.number(),
+});
+
+type CharLimits = z.infer<typeof charLimitsSchema>;
+
+const DEFAULT_CHAR_LIMITS: CharLimits = {
+  decision_point: 300,
+  recommendation: 150,
+  option: 80,
+};
+
+// One field of one item that an item import refused for exceeding its
+// limit. field is 判断点 / 推奨と根拠 / 選択肢（N件目）.
+const rejectionSchema = z.object({
+  registry_id: z.string(),
+  field: z.string(),
+  char_count: z.number(),
+  limit: z.number(),
+});
+
+type Rejection = z.infer<typeof rejectionSchema>;
+
+const rejectedRecordSchema = z.object({
+  count: z.number(),
+  generated_at: z.string().nullable(),
+  entries: z.array(rejectionSchema),
+});
+
 const homeResponse = z.object({
   imported: z.boolean(),
   data: homeDataSchema.nullable(),
@@ -117,6 +154,8 @@ const homeResponse = z.object({
   pending_decisions: z.number(),
   refresh: refreshRecordSchema.nullable(),
   search_state: searchStateSchema,
+  char_limits: charLimitsSchema,
+  rejected: rejectedRecordSchema,
 });
 
 const itemSchema = z.object({
@@ -204,6 +243,165 @@ function rowToItem(row: ItemRow): z.infer<typeof itemSchema> {
     included_ops: parseStringArray(row.includedOps),
     excluded_ops: parseStringArray(row.excludedOps),
   };
+}
+
+// Character count = number of code points; a newline counts as one.
+function charCountOf(value: string): number {
+  return [...value].length;
+}
+
+async function loadCharLimits(ctx: Ctx): Promise<CharLimits> {
+  const db = ctx.db<typeof schema>();
+  const rows = await db.select().from(schema.charLimits);
+  const row = rows[0];
+  if (!row) return { ...DEFAULT_CHAR_LIMITS };
+  return {
+    decision_point: row.decisionPoint,
+    recommendation: row.recommendation,
+    option: row.optionValue,
+  };
+}
+
+// The fields of one item that exceed the current limits, in field order
+// (判断点, 推奨と根拠, then each option in order). Empty when the item
+// is within every limit.
+function checkItemLimits(
+  item: { id: string; decision_point: string; recommendation: string; options: string[] },
+  limits: CharLimits,
+): Rejection[] {
+  const rejections: Rejection[] = [];
+  const decisionPointCount = charCountOf(item.decision_point);
+  if (decisionPointCount > limits.decision_point) {
+    rejections.push({
+      registry_id: item.id,
+      field: "判断点",
+      char_count: decisionPointCount,
+      limit: limits.decision_point,
+    });
+  }
+  const recommendationCount = charCountOf(item.recommendation);
+  if (recommendationCount > limits.recommendation) {
+    rejections.push({
+      registry_id: item.id,
+      field: "推奨と根拠",
+      char_count: recommendationCount,
+      limit: limits.recommendation,
+    });
+  }
+  item.options.forEach((option, index) => {
+    const count = charCountOf(option);
+    if (count > limits.option) {
+      rejections.push({
+        registry_id: item.id,
+        field: `選択肢（${index + 1}件目）`,
+        char_count: count,
+        limit: limits.option,
+      });
+    }
+  });
+  return rejections;
+}
+
+type ItemInsertValues = typeof schema.items.$inferInsert;
+
+function itemInsertValues(d: z.infer<typeof itemSchema>): ItemInsertValues {
+  return {
+    id: d.id,
+    title: d.title,
+    kind: d.kind,
+    category: d.category,
+    subcategory: d.subcategory,
+    state: d.state,
+    assignee: d.assignee,
+    assigneeChatUuid: d.assignee_chat_uuid,
+    waitingOn: d.waiting_on,
+    deadline: d.deadline,
+    updated: d.updated,
+    completedOn: d.completed_on,
+    decisionPoint: d.decision_point,
+    recommendation: d.recommendation,
+    options: JSON.stringify(d.options),
+    blockedBy: d.blocked_by,
+    recordPath: d.record_path,
+    recordUrl: buildRecordUrl(d.record_path, d.record_url),
+    includedOps: JSON.stringify(d.included_ops),
+    excludedOps: JSON.stringify(d.excluded_ops),
+  };
+}
+
+// A refused item keeps its previous row verbatim (including the stored
+// record_url) when the previous item data has the same id.
+function previousItemInsertValues(row: ItemRow): ItemInsertValues {
+  return {
+    id: row.id,
+    title: row.title,
+    kind: row.kind,
+    category: row.category,
+    subcategory: row.subcategory,
+    state: row.state,
+    assignee: row.assignee,
+    assigneeChatUuid: row.assigneeChatUuid,
+    waitingOn: row.waitingOn,
+    deadline: row.deadline,
+    updated: row.updated,
+    completedOn: row.completedOn,
+    decisionPoint: row.decisionPoint,
+    recommendation: row.recommendation,
+    options: row.options,
+    blockedBy: row.blockedBy,
+    recordPath: row.recordPath,
+    recordUrl: row.recordUrl,
+    includedOps: row.includedOps,
+    excludedOps: row.excludedOps,
+  };
+}
+
+// Plans a full item replacement under the character limits: items within
+// the limits are taken from the incoming payload; a refused item falls
+// back to its previous row (or is dropped when the previous data has no
+// such id). Returns the rows to insert and every rejection found.
+function planItemReplacement(
+  incoming: z.infer<typeof itemSchema>[],
+  previousById: Map<string, ItemRow>,
+  limits: CharLimits,
+): { values: ItemInsertValues[]; rejections: Rejection[] } {
+  const values: ItemInsertValues[] = [];
+  const rejections: Rejection[] = [];
+  for (const item of incoming) {
+    const itemRejections = checkItemLimits(item, limits);
+    if (itemRejections.length === 0) {
+      values.push(itemInsertValues(item));
+    } else {
+      rejections.push(...itemRejections);
+      const previous = previousById.get(item.id);
+      if (previous) {
+        values.push(previousItemInsertValues(previous));
+      }
+    }
+  }
+  return { values, rejections };
+}
+
+// Statements replacing the rejected-items record with one import's
+// rejections (an empty list just clears the record).
+function rejectedRecordStatements(
+  ctx: Ctx,
+  rejections: Rejection[],
+  generatedAt: string,
+): BatchItem<"sqlite">[] {
+  const db = ctx.db<typeof schema>();
+  return [
+    db.delete(schema.rejectedItems),
+    ...rejections.map((r) =>
+      db.insert(schema.rejectedItems).values({
+        registryId: r.registry_id,
+        field: r.field,
+        charCount: r.char_count,
+        limitValue: r.limit,
+        generatedAt,
+      }),
+    ),
+  ];
 }
 
 function makeExcerpt(body: string, q: string): string {
@@ -311,13 +509,19 @@ export const Actions = {
 
   importitems: defineAction({
     description:
-      "項目データ（決裁・作業・記録・生活の情報の項目一覧）を受け取り、以前の項目データと置き換えて保存する。決裁の記録は消さない。",
+      "項目データ（決裁・作業・記録・生活の情報の項目一覧）を受け取り、以前の項目データと置き換えて保存する。決裁の記録は消さない。判断点・推奨と根拠・選択肢が文字数の上限を超える項目は受け付けず、前の項目データのその項目を保持し（前に無い項目は入れない）、受け付けなかった項目の一覧を返す。",
     request: z.object({
       generated_at: z.string(),
       items: z.array(itemSchema),
     }),
-    response: okResponse,
-    async handler(ctx, args): Promise<z.infer<typeof okResponse>> {
+    response: z.object({
+      ok: z.literal(true),
+      rejected: z.array(rejectionSchema),
+    }),
+    async handler(
+      ctx,
+      args,
+    ): Promise<{ ok: true; rejected: Rejection[] }> {
       const db = ctx.db<typeof schema>();
       // A duplicated id inside one import keeps its first occurrence; the
       // unique index would otherwise reject the whole batch.
@@ -327,49 +531,35 @@ export const Actions = {
         seen.add(d.id);
         return true;
       });
+      const limits = await loadCharLimits(ctx);
+      const previousRows = await db.select().from(schema.items);
+      const previousById = new Map(previousRows.map((row) => [row.id, row]));
+      const { values, rejections } = planItemReplacement(
+        items,
+        previousById,
+        limits,
+      );
       const statements: BatchItem<"sqlite">[] = [
         db.delete(schema.items),
         db.delete(schema.itemsImport),
         db
           .insert(schema.itemsImport)
           .values({ id: 1, generatedAt: args.generated_at }),
-        ...items.map((d) =>
-          db.insert(schema.items).values({
-            id: d.id,
-            title: d.title,
-            kind: d.kind,
-            category: d.category,
-            subcategory: d.subcategory,
-            state: d.state,
-            assignee: d.assignee,
-            assigneeChatUuid: d.assignee_chat_uuid,
-            waitingOn: d.waiting_on,
-            deadline: d.deadline,
-            updated: d.updated,
-            completedOn: d.completed_on,
-            decisionPoint: d.decision_point,
-            recommendation: d.recommendation,
-            options: JSON.stringify(d.options),
-            blockedBy: d.blocked_by,
-            recordPath: d.record_path,
-            recordUrl: buildRecordUrl(d.record_path, d.record_url),
-            includedOps: JSON.stringify(d.included_ops),
-            excludedOps: JSON.stringify(d.excluded_ops),
-          }),
-        ),
+        ...values.map((v) => db.insert(schema.items).values(v)),
+        ...rejectedRecordStatements(ctx, rejections, args.generated_at),
       ];
       const [first, ...rest] = statements;
       if (first) {
         await db.batch([first, ...rest]);
       }
       ctx.invalidateQueries();
-      return { ok: true };
+      return { ok: true, rejected: rejections };
     },
   }),
 
   importitemsbatch: defineAction({
     description:
-      "項目データを分割した束（batch／total_batches）で受け取り、同じ生成日時の束が全部揃った時点で項目データを置き換える。揃うまでは前の項目データを保持する。受け取った束の番号、揃った束の数、置き換えが済んだかどうかを返す。",
+      "項目データを分割した束（batch／total_batches）で受け取り、同じ生成日時の束が全部揃った時点で項目データを置き換える。揃うまでは前の項目データを保持する。受け取った束の番号、揃った束の数、置き換えが済んだかどうかを返す。置き換えの時点では importitems と同じ文字数の上限の判定を行い、受け付けなかった項目の一覧も返す（揃っていない間は空）。",
     request: z.object({
       generated_at: z.string().trim().min(1),
       batch: z.number().int().min(1),
@@ -380,6 +570,7 @@ export const Actions = {
       batch: z.number(),
       received_batches: z.number(),
       completed: z.boolean(),
+      rejected: z.array(rejectionSchema),
     }),
     async handler(
       ctx,
@@ -388,6 +579,7 @@ export const Actions = {
       batch: number;
       received_batches: number;
       completed: boolean;
+      rejected: Rejection[];
     }> {
       if (args.batch > args.total_batches) {
         throw new Error("batch は total_batches 以下で指定してください。");
@@ -477,12 +669,16 @@ export const Actions = {
           batch: args.batch,
           received_batches: receivedBatches,
           completed: false,
+          rejected: [],
         };
       }
 
       // All batches are here: replace the item data with the staged
       // items, ordered by batch then position within the batch. A
-      // duplicated id across batches keeps its first occurrence.
+      // duplicated id across batches keeps its first occurrence. The
+      // character-limit check runs at this point, against the limits in
+      // force now: a refused item keeps its previous row (or is dropped
+      // when the previous data has no such id).
       const staged = await db
         .select()
         .from(schema.itemsStaging)
@@ -491,41 +687,44 @@ export const Actions = {
           asc(schema.itemsStaging.position),
         );
       const seenAll = new Set<string>();
-      const allItems = staged.filter((row) => {
+      const stagedItems = staged.filter((row) => {
         if (seenAll.has(row.id)) return false;
         seenAll.add(row.id);
         return true;
       });
+      const limits = await loadCharLimits(ctx);
+      const previousRows = await db.select().from(schema.items);
+      const previousById = new Map(previousRows.map((row) => [row.id, row]));
+      const values: ItemInsertValues[] = [];
+      const rejections: Rejection[] = [];
+      for (const row of stagedItems) {
+        const itemRejections = checkItemLimits(
+          {
+            id: row.id,
+            decision_point: row.decisionPoint,
+            recommendation: row.recommendation,
+            options: parseStringArray(row.options),
+          },
+          limits,
+        );
+        if (itemRejections.length === 0) {
+          values.push(previousItemInsertValues(row));
+        } else {
+          rejections.push(...itemRejections);
+          const previous = previousById.get(row.id);
+          if (previous) {
+            values.push(previousItemInsertValues(previous));
+          }
+        }
+      }
       const replaceStatements: BatchItem<"sqlite">[] = [
         db.delete(schema.items),
         db.delete(schema.itemsImport),
         db
           .insert(schema.itemsImport)
           .values({ id: 1, generatedAt: args.generated_at }),
-        ...allItems.map((row) =>
-          db.insert(schema.items).values({
-            id: row.id,
-            title: row.title,
-            kind: row.kind,
-            category: row.category,
-            subcategory: row.subcategory,
-            state: row.state,
-            assignee: row.assignee,
-            assigneeChatUuid: row.assigneeChatUuid,
-            waitingOn: row.waitingOn,
-            deadline: row.deadline,
-            updated: row.updated,
-            completedOn: row.completedOn,
-            decisionPoint: row.decisionPoint,
-            recommendation: row.recommendation,
-            options: row.options,
-            blockedBy: row.blockedBy,
-            recordPath: row.recordPath,
-            recordUrl: row.recordUrl,
-            includedOps: row.includedOps,
-            excludedOps: row.excludedOps,
-          }),
-        ),
+        ...values.map((v) => db.insert(schema.items).values(v)),
+        ...rejectedRecordStatements(ctx, rejections, args.generated_at),
         db.delete(schema.itemsStaging),
         db.delete(schema.itemsBatchReceived),
         db.delete(schema.itemsBatchState),
@@ -539,6 +738,53 @@ export const Actions = {
         batch: args.batch,
         received_batches: receivedBatches,
         completed: true,
+        rejected: rejections,
+      };
+    },
+  }),
+
+  getcharlimits: defineAction({
+    description:
+      "文字数の上限の設定の現在の値を返す。対象は判断点・推奨と根拠・選択肢（1件ごと）で、未設定の間は初期値（判断点300字・推奨と根拠150字・選択肢80字）を返す。",
+    request: z.object({}),
+    response: charLimitsSchema,
+    async handler(ctx): Promise<CharLimits> {
+      return await loadCharLimits(ctx);
+    },
+  }),
+
+  setcharlimits: defineAction({
+    description:
+      "文字数の上限の設定を保存する。判断点・推奨と根拠・選択肢（1件ごと）の上限を欄ごとに数値で受け付け、保存した値を返す。以後の項目データの反映の判定に使われる。",
+    request: z.object({
+      decision_point: z.number().int().min(1).max(100000),
+      recommendation: z.number().int().min(1).max(100000),
+      option: z.number().int().min(1).max(100000),
+    }),
+    response: charLimitsSchema,
+    async handler(ctx, args): Promise<CharLimits> {
+      const db = ctx.db<typeof schema>();
+      await db
+        .insert(schema.charLimits)
+        .values({
+          id: 1,
+          decisionPoint: args.decision_point,
+          recommendation: args.recommendation,
+          optionValue: args.option,
+        })
+        .onConflictDoUpdate({
+          target: schema.charLimits.id,
+          set: {
+            decisionPoint: args.decision_point,
+            recommendation: args.recommendation,
+            optionValue: args.option,
+          },
+        });
+      ctx.invalidateQueries();
+      return {
+        decision_point: args.decision_point,
+        recommendation: args.recommendation,
+        option: args.option,
       };
     },
   }),
@@ -771,6 +1017,11 @@ export const Actions = {
       const searchRows = await db.select().from(schema.searchImport);
       const itemsRows = await db.select().from(schema.itemsImport);
       const refreshRows = await db.select().from(schema.refreshRecord);
+      const limitRows = await db.select().from(schema.charLimits);
+      const rejectedRows = await db
+        .select()
+        .from(schema.rejectedItems)
+        .orderBy(asc(schema.rejectedItems.seq));
       const pendingRows = await db
         .select({ count: sql<number>`count(*)` })
         .from(schema.decisions)
@@ -839,6 +1090,30 @@ export const Actions = {
         searchState = "最新";
       }
 
+      const limitRow = limitRows[0];
+      const charLimits: CharLimits = limitRow
+        ? {
+            decision_point: limitRow.decisionPoint,
+            recommendation: limitRow.recommendation,
+            option: limitRow.optionValue,
+          }
+        : { ...DEFAULT_CHAR_LIMITS };
+
+      const rejectedEntries: Rejection[] = rejectedRows.map((row) => ({
+        registry_id: row.registryId,
+        field: row.field,
+        char_count: row.charCount,
+        limit: row.limitValue,
+      }));
+      const rejected: z.infer<typeof rejectedRecordSchema> = {
+        count: new Set(rejectedEntries.map((e) => e.registry_id)).size,
+        generated_at:
+          rejectedRows.length > 0
+            ? (rejectedRows[0]?.generatedAt ?? null)
+            : null,
+        entries: rejectedEntries,
+      };
+
       return {
         imported: data !== null,
         data,
@@ -853,6 +1128,8 @@ export const Actions = {
         pending_decisions: pendingRow ? pendingRow.count : 0,
         refresh,
         search_state: searchState,
+        char_limits: charLimits,
+        rejected,
       };
     },
   }),

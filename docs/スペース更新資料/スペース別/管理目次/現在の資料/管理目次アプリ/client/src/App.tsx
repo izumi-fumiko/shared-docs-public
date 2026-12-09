@@ -15,6 +15,13 @@
 // 表示する件数はすべて反映された生成データの値をそのまま出す。
 // 画面側で数え直すことはしない。例外は段階3で新しく足した
 // チャットの状態の登録簿の待ちの集計だけで、項目データから数える。
+//
+// 内部の変数や処理の状態（生成時刻、カウンタ、照合の件数、検索の件数、
+// 項目の総数、反映や照合の状態、文字数上限の設定、受け付けなかった
+// 項目の一覧）は画面に出さない。確認は操作の戻り値や記録で行う。
+// 画面に出すのは判断に使う分（件数と内訳、題名、判断点、推奨と根拠、
+// 選択肢、今日の予定と状態、記録へのリンク等）だけ。文字数の表示は
+// 上限を超えた欄にだけ出す。
 
 import {
   useEffect,
@@ -35,6 +42,17 @@ type SearchResponse = ApiResponse<typeof api, "search">;
 type SearchResultItem = SearchResponse["results"][number];
 type ItemsResponse = ApiResponse<typeof api, "listitems">;
 type Item = ItemsResponse["items"][number];
+type CharLimits = HomeResponse["char_limits"];
+
+// 文字数の超過の判定に使う情報。gethome が返す現在の上限だけを持つ。
+// 受け付けなかった項目の記録は画面に出さず、gethome の戻り値で確認する。
+type LimitInfo = {
+  limits: CharLimits;
+};
+
+function limitInfoOf(home: HomeResponse): LimitInfo {
+  return { limits: home.char_limits };
+}
 
 type Route =
   | { view: "home" }
@@ -310,12 +328,10 @@ function isActiveCategory(route: Route, cat: MenuCategory): boolean {
 function MenuTree({
   categories,
   route,
-  generatedAt,
   onNavigate,
 }: {
   categories: MenuCategory[];
   route: Route;
-  generatedAt: string | null;
   onNavigate?: () => void;
 }) {
   return (
@@ -365,9 +381,6 @@ function MenuTree({
           );
         })}
       </div>
-      {generatedAt && (
-        <p className="px-4 py-3 text-xs text-[var(--dim)]">生成日時：{generatedAt}</p>
-      )}
     </nav>
   );
 }
@@ -502,37 +515,6 @@ function StuckRow({ item }: { item: StuckItem }) {
   );
 }
 
-function CollationTile({ label, value }: { label: string; value: number }) {
-  const bad = value > 0;
-  return (
-    <div
-      className="rounded-lg border px-3 py-3"
-      style={{
-        borderColor: "var(--border)",
-        background: bad ? "var(--warn-bg)" : "var(--surface)",
-      }}
-    >
-      <span className="block text-sm text-[var(--dim)]">{label}</span>
-      {bad ? (
-        <span
-          className="mt-1 block text-3xl font-bold tabular-nums"
-          style={{ color: "var(--warn)" }}
-        >
-          {value}
-          <span className="ml-1 text-base font-semibold">件</span>
-        </span>
-      ) : (
-        <span
-          className="mt-1 block text-xl font-bold"
-          style={{ color: "var(--ok)" }}
-        >
-          正常（0件）
-        </span>
-      )}
-    </div>
-  );
-}
-
 function TodayBlock({ home }: { home: HomeResponse }) {
   return (
     <section>
@@ -556,11 +538,6 @@ function TodayBlock({ home }: { home: HomeResponse }) {
                 </ul>
               )}
             </div>
-            {home.today_fetched_at && (
-              <p className="mt-3 text-xs text-[var(--dim)]">
-                取得日時：{home.today_fetched_at}
-              </p>
-            )}
           </div>
           <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
             <h3 className="text-sm font-bold text-[var(--dim)]">現在の状態</h3>
@@ -574,169 +551,11 @@ function TodayBlock({ home }: { home: HomeResponse }) {
   );
 }
 
-type RefreshRecord = NonNullable<HomeResponse["refresh"]>;
-
-// 生成時刻の文字列を日本時間として解釈する。「2026-12-08 16:03」の形
-// （タイムゾーン無し）は日本時間の壁時計として読み、ISO 8601 で
-// タイムゾーン付きの形はその指定に従う。
-function parseGeneratedAt(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  const naive =
-    /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
-  if (naive) {
-    // JST は UTC+9。
-    return Date.UTC(
-      Number(naive[1]),
-      Number(naive[2]) - 1,
-      Number(naive[3]),
-      Number(naive[4]) - 9,
-      Number(naive[5]),
-      Number(naive[6] ?? 0),
-    );
-  }
-  const parsed = Date.parse(trimmed);
-  return Number.isNaN(parsed) ? null : parsed;
-}
-
-// サーバーが付けた記録時刻（ISO 8601、UTC）を日本時間の表示にする。
-function formatInstantJst(iso: string): string {
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return iso;
-  const parts = new Intl.DateTimeFormat("ja-JP", {
-    timeZone: "Asia/Tokyo",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date(ms));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")} ${get("hour")}:${get("minute")}`;
-}
-
-const STALE_THRESHOLD_MS = 2 * 60 * 60 * 1000;
-
-// 最新の更新の記録から異常の文面を作る。異常でなければ null。
-function refreshAnomalyText(refresh: RefreshRecord | null): string | null {
-  if (!refresh) return null;
-  let base: string | null = null;
-  if (refresh.import_result === "失敗") {
-    base = "反映に失敗しています。";
-  } else if (refresh.collation_result === "不一致") {
-    base = "照合で不一致があります。";
-  } else if (refresh.collation_result === "失敗") {
-    base = "照合に失敗しています。";
-  }
-  if (base === null) return null;
-  return refresh.detail ? `${base}${refresh.detail}` : base;
-}
-
-function WarnBanner({ children }: { children: ReactNode }) {
-  return (
-    <div
-      role="alert"
-      className="mb-4 rounded-lg border px-4 py-3 text-[15px] font-bold"
-      style={{
-        borderColor: "var(--warn)",
-        background: "var(--warn-bg)",
-        color: "var(--warn)",
-      }}
-    >
-      {children}
-    </div>
-  );
-}
-
-function DataStatus({ home }: { home: HomeResponse }) {
-  const refresh = home.refresh;
-  const anomaly = refreshAnomalyText(refresh);
-  const generatedAt = home.data ? home.data.generated_at : null;
-  const generatedMs = generatedAt ? parseGeneratedAt(generatedAt) : null;
-  const stale =
-    generatedMs !== null && Date.now() - generatedMs > STALE_THRESHOLD_MS;
-  return (
-    <section>
-      <SectionTitle>データの状態</SectionTitle>
-      {anomaly ? (
-        <WarnBanner>{anomaly}</WarnBanner>
-      ) : stale && generatedAt ? (
-        <WarnBanner>
-          データが古い可能性があります。生成日時：{generatedAt}
-        </WarnBanner>
-      ) : null}
-      {refresh === null ? (
-        <Notice>
-          <p>更新の記録はまだありません</p>
-          <p className="mt-1 text-sm">
-            生成日時：{generatedAt ?? "まだ反映されていません"}
-          </p>
-          <p className="mt-1 text-sm text-[var(--dim)]">
-            検索索引の状態：{home.search_state}
-          </p>
-        </Notice>
-      ) : (
-        <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
-          <dl className="space-y-1.5 text-[15px]">
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="shrink-0 font-bold text-[var(--dim)]">生成日時</dt>
-              <dd>{generatedAt ?? "まだ反映されていません"}</dd>
-            </div>
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="shrink-0 font-bold text-[var(--dim)]">
-                更新記録の生成日時
-              </dt>
-              <dd>{refresh.generated_at}</dd>
-            </div>
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="shrink-0 font-bold text-[var(--dim)]">反映結果</dt>
-              <dd>
-                {refresh.import_result}（記録日時：
-                {formatInstantJst(refresh.recorded_at)}）
-              </dd>
-            </div>
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="shrink-0 font-bold text-[var(--dim)]">照合結果</dt>
-              <dd>{refresh.collation_result}</dd>
-            </div>
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="shrink-0 font-bold text-[var(--dim)]">
-                最終正常照合時刻
-              </dt>
-              <dd>
-                {refresh.last_ok_collation_at
-                  ? formatInstantJst(refresh.last_ok_collation_at)
-                  : "まだありません"}
-              </dd>
-            </div>
-            <div className="flex flex-wrap gap-x-2">
-              <dt className="shrink-0 font-bold text-[var(--dim)]">
-                検索索引の状態
-              </dt>
-              <dd
-                className="font-bold"
-                style={
-                  home.search_state === "異常"
-                    ? { color: "var(--warn)" }
-                    : undefined
-                }
-              >
-                {home.search_state}
-              </dd>
-            </div>
-            {refresh.detail !== "" && (
-              <div className="flex flex-wrap gap-x-2">
-                <dt className="shrink-0 font-bold text-[var(--dim)]">詳細</dt>
-                <dd className="whitespace-pre-line">{refresh.detail}</dd>
-              </div>
-            )}
-          </dl>
-        </div>
-      )}
-    </section>
-  );
-}
+// データの状態（生成日時、反映結果、照合結果、検索索引の状態、
+// 古さと異常の判定）と文字数の上限と受け付けなかった項目の記録は、
+// 画面に出さない。gethome / getcharlimits の戻り値で確認する。
+// 内部の処理（反映、照合の記録、上限の判定と受け付け拒否、古さと
+// 異常の判定）はサーバー側にそのまま残っている。
 
 function HomeView({ home }: { home: HomeResponse }) {
   const data = home.data;
@@ -745,7 +564,6 @@ function HomeView({ home }: { home: HomeResponse }) {
     decisionKey ? categoryHref(decisionKey, tab) : undefined;
   return (
     <div>
-      <DataStatus home={home} />
       {!home.imported || !data ? (
         <Notice>
           <p className="font-bold">生成データはまだ反映されていません。</p>
@@ -831,23 +649,6 @@ function HomeView({ home }: { home: HomeResponse }) {
             )}
           </section>
 
-          <section>
-            <SectionTitle>照合</SectionTitle>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
-              <CollationTile label="孤立" value={data.collation.orphan} />
-              <CollationTile label="リンク切れ" value={data.collation.broken} />
-              <CollationTile label="IDの重複と再利用" value={data.collation.dup} />
-              <CollationTile label="目次のずれ" value={data.collation.toc_diff} />
-            </div>
-            <p className="mt-2 text-sm text-[var(--dim)]">
-              測定日時：{data.collation.measured_at}
-            </p>
-          </section>
-
-          <p className="mt-8 text-xs text-[var(--dim)]">
-            生成日時：{data.generated_at}　登録簿：{data.registry.total}件（カウンタ{" "}
-            {data.registry.counter}）
-          </p>
         </>
       )}
 
@@ -1014,20 +815,6 @@ function RegistryWaitingSummary({
           {countList(byAssignee)}
         </div>
       </div>
-      <div
-        className="mt-4 rounded-lg border px-4 py-3 text-sm leading-relaxed"
-        style={{ borderColor: "var(--border)", background: "var(--surface)" }}
-      >
-        <p className="font-bold">数え方の注記と照合のずれ</p>
-        <p className="mt-1">
-          登録簿の集計は、項目データの未完了の項目のうち「待ちの相手」が入っているものを、待ちの相手と担当の名前で数えたものです。名簿の集計は、下の名簿の画面が各チャットの話題とタスクごとに数えたもので、数え方が違うため件数が一致しないことがあります。上の登録簿の集計と名簿の画面の集計が食い違う場合は、それが照合のずれです。
-        </p>
-        {itemsData.generated_at && (
-          <p className="mt-1 text-[var(--dim)]">
-            項目データの生成日時：{itemsData.generated_at}
-          </p>
-        )}
-      </div>
     </section>
   );
 }
@@ -1069,20 +856,10 @@ function RecordList({ itemsData }: { itemsData: ItemsResponse | undefined }) {
   );
 }
 
-function CategoryHeader({
-  label,
-  count,
-}: {
-  label: string;
-  count: number;
-}) {
+function CategoryHeader({ label }: { label: string }) {
   return (
-    <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-[var(--band)] pb-2">
+    <div className="border-b-2 border-[var(--band)] pb-2">
       <h1 className="text-2xl font-bold">{label}</h1>
-      <p className="text-lg">
-        合計 <span className="text-4xl font-bold tabular-nums">{count}</span>{" "}
-        件
-      </p>
     </div>
   );
 }
@@ -1127,7 +904,7 @@ function CategoryView({
     const activeSub = WORK_SUBS.find((s) => s.id === active);
     return (
       <div>
-        <CategoryHeader label={cat.label} count={cat.count} />
+        <CategoryHeader label={cat.label} />
         <SubTabs categoryKey={cat.key} subs={WORK_SUBS} active={active} />
         {active === "list" ? (
           <WorkList itemsData={itemsData} />
@@ -1140,7 +917,7 @@ function CategoryView({
   if (cat.label === "チャットの状態") {
     return (
       <div>
-        <CategoryHeader label={cat.label} count={cat.count} />
+        <CategoryHeader label={cat.label} />
         <RegistryWaitingSummary itemsData={itemsData} />
         <section>
           <SectionTitle>名簿・状態</SectionTitle>
@@ -1154,7 +931,7 @@ function CategoryView({
     const activeSub = RECORD_SUBS.find((s) => s.id === active);
     return (
       <div>
-        <CategoryHeader label={cat.label} count={cat.count} />
+        <CategoryHeader label={cat.label} />
         <SubTabs categoryKey={cat.key} subs={RECORD_SUBS} active={active} />
         {active === "list" ? (
           <RecordList itemsData={itemsData} />
@@ -1169,7 +946,7 @@ function CategoryView({
     const activeSub = LIFE_SUBS.find((s) => s.id === active);
     return (
       <div>
-        <CategoryHeader label={cat.label} count={cat.count} />
+        <CategoryHeader label={cat.label} />
         <SubTabs categoryKey={cat.key} subs={LIFE_SUBS} active={active} />
         {active === "today" ? (
           <TodayBlock home={home} />
@@ -1181,7 +958,7 @@ function CategoryView({
   }
   return (
     <div>
-      <CategoryHeader label={cat.label} count={cat.count} />
+      <CategoryHeader label={cat.label} />
       {cat.items.length === 0 ? (
         <p className="mt-4 text-[15px] text-[var(--dim)]">中分類の項目はありません。</p>
       ) : (
@@ -1239,7 +1016,27 @@ function OpsSections({ item }: { item: Item }) {
   );
 }
 
-function CardBody({ item }: { item: Item }) {
+// 文字数 = コードポイントの数（改行も1文字）。サーバー側の判定と同じ数え方。
+function charCountOf(value: string): number {
+  return [...value].length;
+}
+
+// 欄の文字数の表示。上限を超えた欄にだけ、警告色で
+// 「N字・上限M字を超過」と出す。範囲内の欄には何も出さない。
+function FieldCount({ value, limit }: { value: string; limit: number }) {
+  const count = charCountOf(value);
+  if (count <= limit) return null;
+  return (
+    <span
+      className="ml-1 text-xs font-bold whitespace-nowrap"
+      style={{ color: "var(--warn)" }}
+    >
+      （{count}字・上限{limit}字を超過）
+    </span>
+  );
+}
+
+function CardBody({ item, limitInfo }: { item: Item; limitInfo?: LimitInfo }) {
   const summary =
     item.recommendation !== "" ? item.recommendation : item.decision_point;
   return (
@@ -1256,20 +1053,44 @@ function CardBody({ item }: { item: Item }) {
         )}
       </div>
       {summary !== "" && (
-        <p className="mt-1 text-[15px] leading-relaxed">{summary}</p>
+        <p className="mt-1 text-[15px] leading-relaxed">
+          {summary}
+          {limitInfo && item.recommendation !== "" && (
+            <FieldCount
+              value={item.recommendation}
+              limit={limitInfo.limits.recommendation}
+            />
+          )}
+        </p>
       )}
       <dl className="mt-2 space-y-1 text-sm">
         {item.decision_point !== "" && (
           <div className="flex gap-2">
             <dt className="shrink-0 font-bold text-[var(--dim)]">決めること</dt>
-            <dd>{item.decision_point}</dd>
+            <dd>
+              {item.decision_point}
+              {limitInfo && (
+                <FieldCount
+                  value={item.decision_point}
+                  limit={limitInfo.limits.decision_point}
+                />
+              )}
+            </dd>
           </div>
         )}
         {(item.options.length > 0 || item.record_url !== "") && (
           <div className="flex gap-2">
             <dt className="shrink-0 font-bold text-[var(--dim)]">案と材料</dt>
             <dd>
-              {item.options.join("／")}
+              {item.options.map((opt, i) => (
+                <span key={i}>
+                  {i > 0 && "／"}
+                  {opt}
+                  {limitInfo && (
+                    <FieldCount value={opt} limit={limitInfo.limits.option} />
+                  )}
+                </span>
+              ))}
               {item.options.length > 0 && item.record_url !== "" && "　"}
               {item.record_url !== "" && (
                 <a
@@ -1302,10 +1123,12 @@ function DecisionOps({
   item,
   onActedChange,
   hideDetailLink,
+  limitInfo,
 }: {
   item: Item;
   onActedChange?: (id: string, acted: boolean) => void;
   hideDetailLink?: boolean;
+  limitInfo?: LimitInfo;
 }) {
   const queryClient = useQueryClient();
   const [acted, setActed] = useState<{ decisionId: number; op: string } | null>(
@@ -1420,7 +1243,12 @@ function DecisionOps({
                   checked={choice === opt}
                   onChange={() => setChoice(opt)}
                 />
-                {opt}
+                <span>
+                  {opt}
+                  {limitInfo && (
+                    <FieldCount value={opt} limit={limitInfo.limits.option} />
+                  )}
+                </span>
               </label>
             ))}
           </div>
@@ -1536,9 +1364,11 @@ function DecisionOps({
 function DecisionCard({
   item,
   onActedChange,
+  limitInfo,
 }: {
   item: Item;
   onActedChange?: (id: string, acted: boolean) => void;
+  limitInfo?: LimitInfo;
 }) {
   // 操作が終わったカードは全体をグレーアウトする (取り消しは可能)。
   const [greyed, setGreyed] = useState(false);
@@ -1549,14 +1379,24 @@ function DecisionCard({
   return (
     <li className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
       <div className={greyed ? "opacity-50" : undefined}>
-        <CardBody item={item} />
-        <DecisionOps item={item} onActedChange={handleActedChange} />
+        <CardBody item={item} limitInfo={limitInfo} />
+        <DecisionOps
+          item={item}
+          onActedChange={handleActedChange}
+          limitInfo={limitInfo}
+        />
       </div>
     </li>
   );
 }
 
-function SwipeView({ items }: { items: Item[] }) {
+function SwipeView({
+  items,
+  limitInfo,
+}: {
+  items: Item[];
+  limitInfo?: LimitInfo;
+}) {
   const queryClient = useQueryClient();
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set());
   const [last, setLast] = useState<{
@@ -1693,7 +1533,7 @@ function SwipeView({ items }: { items: Item[] }) {
             style={{ transform: `translateX(${dragX}px)`, touchAction: "pan-y" }}
             className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4 select-none"
           >
-            <CardBody item={current} />
+            <CardBody item={current} limitInfo={limitInfo} />
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -1807,7 +1647,13 @@ function SwipeView({ items }: { items: Item[] }) {
   );
 }
 
-function ButtonListView({ items }: { items: Item[] }) {
+function ButtonListView({
+  items,
+  limitInfo,
+}: {
+  items: Item[];
+  limitInfo?: LimitInfo;
+}) {
   const [actedIds, setActedIds] = useState<Set<string>>(new Set());
   const [dismissed, setDismissed] = useState<Set<string>>(new Set());
   const visible = items.filter((i) => !dismissed.has(i.id));
@@ -1843,6 +1689,7 @@ function ButtonListView({ items }: { items: Item[] }) {
               key={item.id}
               item={item}
               onActedChange={handleActedChange}
+              limitInfo={limitInfo}
             />
           ))}
         </ul>
@@ -1891,20 +1738,9 @@ function DecisionView({
 
   return (
     <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b-2 border-[var(--band)] pb-2">
+      <div className="border-b-2 border-[var(--band)] pb-2">
         <h1 className="text-2xl font-bold">決裁事項</h1>
-        {cat && (
-          <p className="text-lg">
-            合計 <span className="text-4xl font-bold tabular-nums">{cat.count}</span>{" "}
-            件
-          </p>
-        )}
       </div>
-      <p className="mt-2 text-sm text-[var(--dim)]">
-        未反映の決裁の記録：{home.pending_decisions}件
-        {itemsData?.generated_at &&
-          `　項目データの生成日時：${itemsData.generated_at}`}
-      </p>
       {!itemsData ? (
         <p className="mt-4 text-[15px] text-[var(--dim)]">読み込み中…</p>
       ) : !itemsData.imported ? (
@@ -1924,6 +1760,7 @@ function DecisionView({
           onTabSelect={handleTabSelect}
           sort={sort}
           setSort={setSort}
+          limitInfo={limitInfoOf(home)}
         />
       )}
     </div>
@@ -1937,6 +1774,7 @@ function DecisionBody({
   onTabSelect,
   sort,
   setSort,
+  limitInfo,
 }: {
   itemsData: ItemsResponse;
   urlTab?: DecisionTab;
@@ -1944,6 +1782,7 @@ function DecisionBody({
   onTabSelect: (t: DecisionTab) => void;
   sort: SortKey;
   setSort: (s: SortKey) => void;
+  limitInfo: LimitInfo;
 }) {
   const all = itemsData.items.filter((i) => i.category === "決裁事項");
   // スワイプは状態が「承認待ち」の項目すべて。中分類では絞り込まない
@@ -2017,8 +1856,10 @@ function DecisionBody({
         </div>
         <SortSelect value={sort} onChange={setSort} includeCompleted={tab === "past"} />
       </div>
-      {tab === "swipe" && <SwipeView items={swipeItems} />}
-      {tab === "button" && <ButtonListView items={buttonItems} />}
+      {tab === "swipe" && <SwipeView items={swipeItems} limitInfo={limitInfo} />}
+      {tab === "button" && (
+        <ButtonListView items={buttonItems} limitInfo={limitInfo} />
+      )}
       {tab === "past" &&
         (pastItems.length === 0 ? (
           <p className="mt-4 text-[15px]">過去の決定はありません。</p>
@@ -2029,7 +1870,7 @@ function DecisionBody({
                 key={item.id}
                 className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4"
               >
-                <CardBody item={item} />
+                <CardBody item={item} limitInfo={limitInfo} />
                 <div className="mt-3">
                   <button
                     type="button"
@@ -2165,9 +2006,11 @@ function DetailRow({ label, children }: { label: string; children: ReactNode }) 
 function ItemView({
   itemsData,
   id,
+  home,
 }: {
   itemsData: ItemsResponse | undefined;
   id: string;
+  home: HomeResponse;
 }) {
   if (!itemsData) {
     return <p className="text-[15px] text-[var(--dim)]">読み込み中…</p>;
@@ -2192,6 +2035,7 @@ function ItemView({
   }
   const isDecision = item.kind === "決裁";
   const showOps = isDecision && DECISION_OPEN_STATES.includes(item.state);
+  const limitInfo = limitInfoOf(home);
   return (
     <div>
       <h1 className="text-2xl font-bold">{item.title}</h1>
@@ -2220,11 +2064,21 @@ function ItemView({
           <DetailRow label="完了日">{item.completed_on}</DetailRow>
         )}
         {isDecision && item.decision_point !== "" && (
-          <DetailRow label="判断点">{item.decision_point}</DetailRow>
+          <DetailRow label="判断点">
+            {item.decision_point}
+            <FieldCount
+              value={item.decision_point}
+              limit={limitInfo.limits.decision_point}
+            />
+          </DetailRow>
         )}
         {isDecision && item.recommendation !== "" && (
           <DetailRow label="推奨と根拠">
             {item.recommendation}
+            <FieldCount
+              value={item.recommendation}
+              limit={limitInfo.limits.recommendation}
+            />
             {item.record_url !== "" && (
               <>
                 {"　"}
@@ -2244,7 +2098,10 @@ function ItemView({
           <DetailRow label="選択肢">
             <ul className="list-disc pl-5">
               {item.options.map((opt) => (
-                <li key={opt}>{opt}</li>
+                <li key={opt}>
+                  {opt}
+                  <FieldCount value={opt} limit={limitInfo.limits.option} />
+                </li>
               ))}
             </ul>
           </DetailRow>
@@ -2268,9 +2125,6 @@ function ItemView({
             </a>
           </p>
         )}
-        <p className="mt-1 text-sm text-[var(--dim)]">
-          記録パス：{item.record_path}
-        </p>
         <p className="mt-2 text-sm text-[var(--dim)]">
           詳細と経緯は保管庫の記録に置かれています。
         </p>
@@ -2291,7 +2145,7 @@ function ItemView({
         <section>
           <SectionTitle>決裁の操作</SectionTitle>
           <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-4">
-            <DecisionOps item={item} hideDetailLink />
+            <DecisionOps item={item} hideDetailLink limitInfo={limitInfo} />
           </div>
         </section>
       )}
@@ -2325,7 +2179,6 @@ function SearchResultRow({ item, q }: { item: SearchResultItem; q: string }) {
       </p>
       <p className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--dim)]">
         <span>登録ID：{item.id}</span>
-        {item.path && <span>{item.path}</span>}
         {item.category && <span>分類：{item.category}</span>}
         {item.state && <span>状態：{item.state}</span>}
       </p>
@@ -2362,23 +2215,11 @@ function SearchView({ q }: { q: string }) {
   }
   const data: SearchResponse = searchQuery.data;
   if (!data.imported) {
-    return (
-      <Notice>
-        <p className="font-bold">検索の索引はまだ反映されていません。</p>
-        <p className="mt-1 text-[var(--dim)]">
-          生成データ2（検索用）が反映されると、記録の題名と本文を検索できます。
-        </p>
-      </Notice>
-    );
+    return <Notice>検索できる記録はまだありません。</Notice>;
   }
   return (
     <div>
       <h1 className="text-xl font-bold">「{q}」の検索結果</h1>
-      <p className="mt-1 text-sm text-[var(--dim)]">
-        {data.results.length}件
-        {data.results.length >= 50 && "（50件まで表示）"}
-        {data.generated_at && `　索引の生成日時：${data.generated_at}`}
-      </p>
       {data.results.length === 0 ? (
         <p className="mt-4 text-[15px]">一致する記録はありません。</p>
       ) : (
@@ -2479,11 +2320,7 @@ export function App() {
         className="fixed bottom-0 left-0 z-30 hidden w-72 overflow-y-auto border-r border-[var(--border)] bg-[var(--surface)] lg:block"
         style={{ top: HEADER_OFFSET }}
       >
-        <MenuTree
-          categories={categories}
-          route={route}
-          generatedAt={home?.data ? home.data.generated_at : null}
-        />
+        <MenuTree categories={categories} route={route} />
       </aside>
 
       {/* スマホ: 引き出しメニュー */}
@@ -2510,7 +2347,6 @@ export function App() {
             <MenuTree
               categories={categories}
               route={route}
-              generatedAt={home?.data ? home.data.generated_at : null}
               onNavigate={() => setDrawerOpen(false)}
             />
           </div>
@@ -2543,17 +2379,9 @@ export function App() {
                 itemsData={itemsQuery.data}
               />
             ) : route.view === "item" ? (
-              <ItemView itemsData={itemsQuery.data} id={route.id} />
+              <ItemView itemsData={itemsQuery.data} id={route.id} home={home} />
             ) : (
-              <>
-                {home.search_state === "異常" && (
-                  <WarnBanner>
-                    {refreshAnomalyText(home.refresh) ??
-                      "検索索引の状態が異常です。"}
-                  </WarnBanner>
-                )}
-                <SearchView q={route.q} />
-              </>
+              <SearchView q={route.q} />
             )
           ) : null}
         </div>
