@@ -106,6 +106,23 @@ No external HTTP/API sources. All data enters through the artifact's own server 
 - 項目画面に6項目の表示を追加（未設定の欄は出さない。親タスクは題名と登録IDのリンク）。変更申請の個別画面にも変更後の6項目を表示。絞り込み（主体・タスクの性質・表示方法）はサーバー側 listitems の条件で読み直す。
 - 実画面で確認済み: 試験項目14件（サンドボックスのみ）で通常一覧の出し分け、別枠6一覧、長期の進捗と次回確認日、絞り込み2種、新規登録と分類変更の申請作成と表示、項目画面の表示と未設定欄の非表示、決裁画面の従来動作。保存データ（185件等）は変更なし。
 
+## Edit 2026-12-10: 外部主体（responsibility=external）の表示除外（App.tsx のみ、サーバー側は変更なし）
+- 出典: GPTの指示（2026-12-10 05:01、泉さんが転送）。アプリ側担当分のみ実施。分類の登録簿への反映と生成側の件数集計の修正は対象外（他担当）。
+- WorkList の baseItems を作る段階で responsibility=external の項目を除外（絞り込み有効時・無効時の双方）。通常一覧と別枠一覧はどちらも baseItems から作るため、双方に外部項目が入らない。項目データ自体は削除しない。
+- 別枠の「外部のタスク」区分を削除し、別枠は5つ（長期タスク／定期タスク／保留中のタスク／参照用の項目／確認日が到来した項目、見出し文言と順序と空文言は従来通り）。
+- WorkList の主体の絞り込みは RESPONSIBILITY_FILTER_OPTIONS（外部を除く）を使う。RESPONSIBILITY_OPTIONS 自体は変更せず、項目画面の分類表示と新規登録・変更申請の「分類と表示」枠では外部も従来通り選べる・表示できる。
+- listitems は responsibility 指定時に外部項目を返せる現行の形を維持（サーバー側変更なし）。gethome も変更なし。self / shared / 未設定（self・normal・regular として判定し書き戻さない）の表示条件は従来通り。
+- 追加（継之からの追加指示、渡の確認による）: 登録簿の待ちの集計は生成側データには無くアプリ側の集計だったため、集計の所在 client/src/App.tsx の RegistryWaitingSummary（チャットの状態画面の「登録簿の待ちの集計」）でも、母数を作る段階で responsibility=external の作業項目（種別=作業）を除外。決裁事項の項目（種別=決裁）は従来通り母数に含め、他の集計は変更なし。画面に数え方の注記を追加（未完了のうち待ちの相手が入っているものを数え、主体が外部の作業項目は数えない旨）。
+
+## Edit 2026-12-10: 決裁送信後に送信済み項目が一覧へ再表示される問題の修正
+- 出典: GPTの指示（2026-12-10、泉さんが転送）。登録簿の元データ・生成・決裁取り込みの経路は変更なし。保存データも変更なし（画面の表示判定と読み取り専用の取得の追加のみ）。
+- サーバー側: 新操作 `listdecisionhistory`（読み取り専用）を追加。決裁の記録をすべて（反映済み・取消済みを含む）を reflected / cancelled の印付きで記録順に返す。既存の `listdecisions`（未反映・未取消のみ）の返却と意味、`recorddecision` / `canceldecision` / `markreflected` の関係と順序は変更なし（markreflected は登録簿へ書いて読み直し確認の後にだけ呼ばれる前提を維持）。
+- 画面側の非表示判定（`computeDecisionLists` in App.tsx）: App が gethome / listitems に加え listdecisions と listdecisionhistory を取得する。未反映・未取消の記録の registry_id 集合（送信済み）に入る項目を、決裁対象一覧（スワイプ・ボタン・おすすめ）から除外し、一覧と件数は除外後から計算する。過去の決定の分類条件（種別=決裁かつ状態=決済済み・完了）は従来のまま。
+- 反映との整合の守り: 反映済みでも項目データの生成日時（listitems の generated_at、日本時間として読む）が決裁の記録日時より前である間は生成が未反映とみなす。「進める」「不要になった」は過去の決定へ寄せ、「改善を求める」「詳細説明が欲しい」は未決へ戻さず除外を続ける。生成日時が記録日時より後になったら項目の状態だけで判定する。
+- 送信直後の更新: DecisionOps と SwipeView の決裁成功時と取消成功時に、gethome / listitems / listdecisions / listdecisionhistory をまとめて再取得（`invalidateDecisionQueries`）。取消で記録が取消済みになると項目は送信済みの集合から外れ、決裁対象の条件を満たす間は一覧へ戻る。
+- 件数: ホームの決裁件数（承認待ち・選択待ち・質問中・決着済み）は除外後の項目から数え直し、決裁事項の大分類の件数は除外され過去にも入らない項目の分を生成データの値から引く。進行中・待ちと作業件数は従来どおり生成データの値。タブ件数は表示項目数と一致。
+- 実画面で確認済み（サンドボックス）: 既存の未反映記録2件（R000016・R000019）と生成未追随の反映済み「改善を求める」（R000086）がボタン一覧から除外され、反映済み「進める」（R000087等）は過去の決定へ寄る（スワイプ0件・ボタン23件・過去45件、ホーム 承認待ち0・選択待ち16・質問中7・決着済み45、大分類74→71）。ライブ操作で、決裁直後に項目が消え件数が23→22・ホーム16→15へ減ること、別画面でも再表示されないこと、項目画面での取消で項目と件数が戻り他方の決裁へ影響しないことを確認。
+
 ## Long-term data behavior
 - **Refresh policy**: none scheduled. Data changes only when the external generator calls importdata / importsearch / importtoday; each import fully replaces the previous payload of its kind. gethome/search read the stored payloads as-is.
 - **Growth**: bounded by the generator's payload sizes; search returns at most 50 results.

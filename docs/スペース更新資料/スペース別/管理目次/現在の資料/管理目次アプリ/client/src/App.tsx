@@ -39,8 +39,10 @@
 //
 // タスクの性質と表示の分離（第2段階）: 通常作業一覧は表示の条件
 // （状態・主体・性質・表示方法・表示開始日）で絞り、別枠の一覧
-// （外部のタスク・長期タスク・定期タスク・保留中のタスク・参照用の
-// 項目・確認日が到来した項目）を同じ画面に並べる。新規登録と変更申請
+// （長期タスク・定期タスク・保留中のタスク・参照用の項目・確認日が
+// 到来した項目）を同じ画面に並べる。主体が外部の項目は表示対象から
+// 除外し、通常一覧にも別枠の一覧にも出さない（項目データ自体は
+// 残し、項目画面を直接開いた場合は表示する）。新規登録と変更申請
 // では主体・性質・表示方法・表示開始日・次回確認日・親タスクを
 // 設定できる。未設定の項目は表示方法=通常・主体=自分・性質=通常と
 // みなして表示の判定だけを行い、登録簿やDBへは書き戻さない。
@@ -55,7 +57,12 @@ import {
   type ReactNode,
   type TouchEvent as ReactTouchEvent,
 } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { api, type ApiRequest, type ApiResponse } from "./api";
 import { actionFields } from "@hatch/space-sdk/fields" with { type: "macro" };
 import type { Actions } from "../../server/src/actions";
@@ -70,6 +77,19 @@ type SearchResponse = ApiResponse<typeof api, "search">;
 type SearchResultItem = SearchResponse["results"][number];
 type ItemsResponse = ApiResponse<typeof api, "listitems">;
 type Item = ItemsResponse["items"][number];
+type DecisionHistoryResponse = ApiResponse<typeof api, "listdecisionhistory">;
+type DecisionHistoryRecord = DecisionHistoryResponse["decisions"][number];
+
+// 決裁の表示判定に使う、画面が取得した決裁の記録のまとめ。
+// pendingIds は未反映・未取消の決裁記録 (listdecisions) の登録IDの集合で、
+// 送信済みの項目を決裁対象の一覧から外す根拠。history は反映済みを含む
+// 全記録 (listdecisionhistory) で、生成がまだ追いついていない反映済み
+// 記録の守りに使う。ready は両方の取得が終わったかどうか。
+type DecisionViewData = {
+  pendingIds: Set<string>;
+  history: DecisionHistoryRecord[];
+  ready: boolean;
+};
 type CharLimits = HomeResponse["char_limits"];
 
 // 文字数の超過の判定に使う情報。gethome が返す現在の上限だけを持つ。
@@ -234,10 +254,10 @@ const LIFE_SUBS: SubTab[] = [
   { id: "vault", label: "保管庫閲覧" },
 ];
 
-// 保管庫のスマホ閲覧ページ（泉さんのPC側の閲覧専用ページ、Tailscale経由）。
-// 泉さんがブックマークを忘れても管理目次から辿れるよう、生活の情報の
-// 切り替えに置く。URLは泉さんの指示のまま。
-const VAULT_VIEW_URL = "http://100.114.50.28:8790/";
+// 保管庫のスマホ閲覧ページ（[個人名のため伏せ字（漢字表記）]さんのPC側の閲覧専用ページ、Tailscale経由）。
+// [個人名のため伏せ字（漢字表記）]さんがブックマークを忘れても管理目次から辿れるよう、生活の情報の
+// 切り替えに置く。URLは[個人名のため伏せ字（漢字表記）]さんの指示のまま。
+const VAULT_VIEW_URL = "http://[接続先アドレスのため伏せ字]:8790/";
 
 const RECORD_SUBS: SubTab[] = [
   { id: "list", label: "記録項目の一覧" },
@@ -275,7 +295,7 @@ function recordLinkFromPath(recordPath: string): string {
     .split("/")
     .map((seg) => encodeURIComponent(seg))
     .join("/");
-  const encodedVault = encodeURIComponent("メイン保管庫");
+  const encodedVault = encodeURIComponent("[保管庫名のため伏せ字]");
   return `obsidian://open?vault=${encodedVault}&file=${encodedFile}`;
 }
 
@@ -287,7 +307,7 @@ function recordLinkFromPath(recordPath: string): string {
 // PC:中継ページを経由せず https://muse.ai/thread/<UUID> を直接開く。
 // 開き方はどちらも名前付きタブ(muse-chat)で固定する。スペースはシェルの
 // 枠(iframe)の中で表示され、枠からのトップ遷移は許可されていないため。
-const RELAY_PAGE_URL = "http://100.114.50.28:8787/chat-relay.html";
+const RELAY_PAGE_URL = "http://[接続先アドレスのため伏せ字]:8787/chat-relay.html";
 const MUSE_THREAD_URL = "https://muse.ai/thread";
 
 function isMobileDevice(): boolean {
@@ -319,7 +339,151 @@ function buttonFilterHref(key: string, filter: ButtonFilter): string {
   return filter === "all" ? base : `${base}?f=${filter}`;
 }
 
-// 項目の状態の印。状態は泉さんが判断に使う情報なので、言葉そのままに
+// 決裁の送信・取消が成功したときに、決裁に関わる取得をまとめて
+// 更新対象にする。画面の件数と一覧が、サーバー側の決裁の記録を
+// 根拠に直ちに更新されるようにするため。
+function invalidateDecisionQueries(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ["gethome"] });
+  void queryClient.invalidateQueries({ queryKey: ["listitems"] });
+  void queryClient.invalidateQueries({ queryKey: ["listdecisions"] });
+  void queryClient.invalidateQueries({ queryKey: ["listdecisionhistory"] });
+}
+
+// データの日時文字列を時刻 (ミリ秒) に読む。生成日時は
+// "2026-12-08 16:03" の形 (日本時間) と ISO 8601 の形の両方があり、
+// 帯域指定が無いものは日本時間として読む。決裁の記録日時は
+// ISO 8601 (UTC) で入る。読めない場合は null。
+function parseDataTimestamp(value: string): number | null {
+  const v = value.trim();
+  if (v === "") return null;
+  const hasTz = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(v);
+  let normalized = v.replace(" ", "T");
+  if (!hasTz) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(normalized)) {
+      normalized = `${normalized}T00:00:00+09:00`;
+    } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(normalized)) {
+      normalized = `${normalized}:00+09:00`;
+    } else if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(normalized)) {
+      normalized = `${normalized}+09:00`;
+    }
+  }
+  const t = Date.parse(normalized);
+  return Number.isNaN(t) ? null : t;
+}
+
+// 決裁事項の分類 (スワイプ / ボタン / 過去の決定 / おすすめ) と
+// 件数を、決裁の記録で除外した後の項目から計算する。
+//
+// 除外の判定:
+// - 未反映・未取消の決裁記録がある項目は送信済みとして、通常の
+//   決裁対象一覧 (スワイプ・ボタン・おすすめ) から外す。決裁の記録は
+//   サーバー側に残るため、再読み込み後も外れたままになる。
+// - 反映済みでも、項目データの生成日時が決裁の記録日時より前である
+//   間は、生成がまだその決裁を反映していないものとして扱う:
+//   「進める」「不要になった」は過去の決定へ寄せ、「改善を求める」
+//   「詳細説明が欲しい」は未決の一覧へ戻さず除外を続ける。
+// - 生成日時が記録日時より後になったら、項目の状態だけで判定する
+//   (従来の分類どおり)。
+// 過去の決定の分類条件 (種別が決裁で、状態が決済済み・完了) は
+// 従来のまま維持し、上記の寄せだけを加える。
+type DecisionLists = {
+  swipeItems: Item[];
+  buttonItems: Item[];
+  pastItems: Item[];
+  recommended: Item[];
+  approval: number;
+  choice: number;
+  question: number;
+  settled: number;
+  // 決裁事項の大分類の件数から引く分。未決の分類に入るのに除外され、
+  // 過去の決定にも入らない項目の数 (二重に数えない)。
+  hiddenCount: number;
+};
+
+function computeDecisionLists(
+  items: Item[],
+  view: DecisionViewData,
+  itemsGeneratedAt: string | null,
+): DecisionLists {
+  const genMs =
+    itemsGeneratedAt !== null ? parseDataTimestamp(itemsGeneratedAt) : null;
+
+  // 項目ごとに、未取消の反映済み記録のうち最新のものを選ぶ。
+  const latestReflectedByItem = new Map<string, DecisionHistoryRecord>();
+  for (const rec of view.history) {
+    if (!rec.reflected || rec.cancelled) continue;
+    const prev = latestReflectedByItem.get(rec.registry_id);
+    if (!prev || rec.id > prev.id) {
+      latestReflectedByItem.set(rec.registry_id, rec);
+    }
+  }
+  // 生成がまだ追いついていない反映済み記録の守り。
+  const staleSettledIds = new Set<string>(); // 過去の決定へ寄せる
+  const staleHiddenIds = new Set<string>(); // 未決へ戻さず除外を続ける
+  for (const [itemId, rec] of latestReflectedByItem) {
+    const createdMs = parseDataTimestamp(rec.created_at);
+    if (createdMs === null) continue;
+    // 生成日時が記録日時より後なら、生成は決裁を反映済み。
+    if (genMs !== null && genMs > createdMs) continue;
+    if (rec.op === "進める" || rec.op === "不要になった") {
+      staleSettledIds.add(itemId);
+    } else {
+      staleHiddenIds.add(itemId);
+    }
+  }
+
+  const isOpenTarget = (i: Item) =>
+    !view.pendingIds.has(i.id) &&
+    !staleSettledIds.has(i.id) &&
+    !staleHiddenIds.has(i.id);
+
+  const all = items.filter((i) => i.category === "決裁事項");
+  const swipeItems = all.filter(
+    (i) => i.state === "承認待ち" && isOpenTarget(i),
+  );
+  const buttonItems = all.filter(
+    (i) =>
+      ((i.subcategory === "選択" && i.state === "選択待ち") ||
+        i.state === "質問中") &&
+      isOpenTarget(i),
+  );
+  const pastItems = items.filter(
+    (i) =>
+      i.kind === "決裁" &&
+      (i.state === "決済済み" || i.state === "完了" || staleSettledIds.has(i.id)),
+  );
+  const recommended = all
+    .filter(
+      (i) =>
+        DECISION_OPEN_STATES.includes(i.state) &&
+        i.recommendation !== "" &&
+        isOpenTarget(i),
+    )
+    .slice(0, 3);
+  const openClassified = all.filter(
+    (i) =>
+      i.state === "承認待ち" ||
+      (i.subcategory === "選択" && i.state === "選択待ち") ||
+      i.state === "質問中",
+  );
+  const hiddenCount = openClassified.filter(
+    (i) => !isOpenTarget(i) && !staleSettledIds.has(i.id),
+  ).length;
+
+  return {
+    swipeItems,
+    buttonItems,
+    pastItems,
+    recommended,
+    approval: swipeItems.length,
+    choice: buttonItems.filter((i) => i.state === "選択待ち").length,
+    question: buttonItems.filter((i) => i.state === "質問中").length,
+    settled: pastItems.length,
+    hiddenCount,
+  };
+}
+
+// 項目の状態の印。状態は[個人名のため伏せ字（漢字表記）]さんが判断に使う情報なので、言葉そのままに
 // 色分けして出す。色の分け方: 承認待ち・選択待ち・質問中は判断待ちの
 // 目立つ色、進行中・作業中は進んでいる色、待ちは止まっている色、
 // 決済済み・完了は終わった色、それ以外（未着手など）は中立の色。
@@ -701,8 +865,29 @@ function TodayBlock({ home }: { home: HomeResponse }) {
 // 内部の処理（反映、照合の記録、上限の判定と受け付け拒否、古さと
 // 異常の判定）はサーバー側にそのまま残っている。
 
-function HomeView({ home }: { home: HomeResponse }) {
+function HomeView({
+  home,
+  itemsData,
+  decisionView,
+}: {
+  home: HomeResponse;
+  itemsData: ItemsResponse | undefined;
+  decisionView: DecisionViewData;
+}) {
   const data = home.data;
+  // 決裁事項の件数 (承認待ち・選択待ち・質問中・決着済み) は、生成
+  // データの値をそのまま出さず、送信済みの項目を除外した後の項目
+  // から数え直す。項目データがまだ無い・決裁の記録の取得がまだの
+  // 場合は、生成データの値を使う。進行中・待ちは従来どおり生成
+  // データの値。
+  const decisionLists =
+    itemsData?.imported && decisionView.ready
+      ? computeDecisionLists(
+          itemsData.items,
+          decisionView,
+          itemsData.generated_at,
+        )
+      : null;
   const decisionKey = data ? findCategory(data, "決裁事項")?.key : undefined;
   const decisionHref = (tab: "swipe" | "button" | "past") =>
     decisionKey ? categoryHref(decisionKey, tab) : undefined;
@@ -725,17 +910,17 @@ function HomeView({ home }: { home: HomeResponse }) {
             <div className="grid grid-cols-3 gap-2 sm:gap-3">
               <BigCount
                 label="承認待ち"
-                value={data.decision.approval}
+                value={decisionLists ? decisionLists.approval : data.decision.approval}
                 href={decisionHref("swipe")}
               />
               <BigCount
                 label="選択待ち"
-                value={data.decision.choice}
+                value={decisionLists ? decisionLists.choice : data.decision.choice}
                 href={decisionButtonHref("choice")}
               />
               <BigCount
                 label="質問中"
-                value={data.decision.question}
+                value={decisionLists ? decisionLists.question : data.decision.question}
                 href={decisionButtonHref("question")}
               />
               <BigCount label="進行中" value={data.decision.doing} />
@@ -751,10 +936,10 @@ function HomeView({ home }: { home: HomeResponse }) {
                   }}
                   className="min-h-0 underline"
                 >
-                  決着済み：{data.decision.settled}件
+                  決着済み：{decisionLists ? decisionLists.settled : data.decision.settled}件
                 </button>
               ) : (
-                <>決着済み：{data.decision.settled}件</>
+                <>決着済み：{decisionLists ? decisionLists.settled : data.decision.settled}件</>
               )}
             </p>
           </section>
@@ -872,7 +1057,7 @@ function ExternalSpacePanel({
   );
 }
 
-// 保管庫閲覧: 泉さんのPC側の閲覧専用ページへの外部リンク。
+// 保管庫閲覧: [個人名のため伏せ字（漢字表記）]さんのPC側の閲覧専用ページへの外部リンク。
 // Tailscale経由のアドレスのため、PCが起動しTailscaleに接続している
 // 間だけ開ける。その制限をリンクの近くに短く書く。
 function VaultViewPanel() {
@@ -902,6 +1087,8 @@ function VaultViewPanel() {
 // チャットの状態: 登録簿（項目データ）側の待ちの集計。
 // これは保持リストで新しく足すことが決まった分で、項目データから数える。
 // 未完了 = 状態が「完了」でも「決済済み」でもない項目。
+// 主体が外部の作業項目は、表示対象からの除外に合わせて母数から除く。
+// 決裁事項の項目は従来通り母数に含める。
 function RegistryWaitingSummary({
   itemsData,
 }: {
@@ -922,12 +1109,17 @@ function RegistryWaitingSummary({
       </div>
     );
   }
+  // 母数は未完了の項目。主体が外部の作業項目は母数から除く。
+  // 決裁事項の項目（種別が決裁）は従来通り含める。
   const unfinished = itemsData.items.filter(
-    (i) => i.state !== "完了" && i.state !== "決済済み",
+    (i) =>
+      i.state !== "完了" &&
+      i.state !== "決済済み" &&
+      !(i.kind === "作業" && i.responsibility === "external"),
   );
   const waiting = unfinished.filter((i) => i.waiting_on.trim() !== "");
   const izumiWaiting = waiting.filter(
-    (i) => i.waiting_on.includes("泉") || i.waiting_on.includes("いずみ"),
+    (i) => i.waiting_on.includes("[個人名のため伏せ字（漢字表記）]") || i.waiting_on.includes("[個人名のため伏せ字（かなが表記）]"),
   );
   const countBy = (pick: (i: Item) => string) => {
     const map = new Map<string, number>();
@@ -961,7 +1153,10 @@ function RegistryWaitingSummary({
   return (
     <section>
       <SectionTitle>登録簿の待ちの集計</SectionTitle>
-      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+      <p className="mt-2 text-sm text-[var(--dim)]">
+        未完了（完了・決済済み以外）の項目のうち、待ちの相手が入っているものを数えています。主体が外部の作業項目は数えません。
+      </p>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:gap-3">
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3">
           <span className="block text-sm text-[var(--dim)]">
             待ちのある未完了の項目
@@ -972,7 +1167,7 @@ function RegistryWaitingSummary({
         </div>
         <div className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-3">
           <span className="block text-sm text-[var(--dim)]">
-            うち待ちの相手が泉さんの項目
+            うち待ちの相手が[個人名のため伏せ字（漢字表記）]さんの項目
           </span>
           <span className="mt-1 block text-4xl font-bold tabular-nums">
             {izumiWaiting.length}
@@ -1044,12 +1239,14 @@ function CategoryView({
   sub,
   query,
   itemsData,
+  decisionView,
 }: {
   home: HomeResponse;
   routeKey: string;
   sub?: string;
   query: string;
   itemsData: ItemsResponse | undefined;
+  decisionView: DecisionViewData;
 }) {
   const data = home.data;
   if (!home.imported || !data) {
@@ -1081,6 +1278,7 @@ function CategoryView({
       <DecisionView
         home={home}
         itemsData={itemsData}
+        decisionView={decisionView}
         urlTab={urlTab}
         urlFilter={urlFilter}
       />
@@ -1343,7 +1541,7 @@ function DecisionOps({
     setActed({ decisionId, op });
     setForm(null);
     onActedChange?.(item.id, true);
-    void queryClient.invalidateQueries({ queryKey: ["gethome"] });
+    invalidateDecisionQueries(queryClient);
   };
 
   const doAdvance = () => {
@@ -1377,7 +1575,7 @@ function DecisionOps({
         onSuccess: (data) => {
           finish(data.id, "詳細説明が欲しい");
           if (item.assignee_chat_uuid === "") {
-            setNote("担当は泉さんのため、チャットへの移動はありません。");
+            setNote("担当は[個人名のため伏せ字（漢字表記）]さんのため、チャットへの移動はありません。");
           }
         },
       },
@@ -1393,7 +1591,10 @@ function DecisionOps({
           setActed(null);
           setNote(null);
           onActedChange?.(item.id, false);
-          void queryClient.invalidateQueries({ queryKey: ["gethome"] });
+          // 取消が記録されると、決裁の記録の再取得でこの項目は
+          // 送信済みの集合から外れ、決裁対象の条件を満たす間は
+          // 一覧へ戻る。
+          invalidateDecisionQueries(queryClient);
         },
       },
     );
@@ -1648,7 +1849,7 @@ function SwipeView({
     setDragX(0);
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     timerRef.current = window.setTimeout(() => setLast(null), 6000);
-    void queryClient.invalidateQueries({ queryKey: ["gethome"] });
+    invalidateDecisionQueries(queryClient);
   };
 
   const doAdvance = (item: Item) => {
@@ -1690,7 +1891,10 @@ function SwipeView({
             return next;
           });
           setLast(null);
-          void queryClient.invalidateQueries({ queryKey: ["gethome"] });
+          // 取消が記録されると、決裁の記録の再取得でこの項目は
+          // 送信済みの集合から外れ、決裁対象の条件を満たす間は
+          // 一覧へ戻る。
+          invalidateDecisionQueries(queryClient);
         },
       },
     );
@@ -1945,11 +2149,13 @@ function ButtonListView({
 function DecisionView({
   home,
   itemsData,
+  decisionView,
   urlTab,
   urlFilter,
 }: {
   home: HomeResponse;
   itemsData: ItemsResponse | undefined;
+  decisionView: DecisionViewData;
   urlTab?: DecisionTab;
   urlFilter: ButtonFilter;
 }) {
@@ -1984,7 +2190,7 @@ function DecisionView({
       <div className="border-b-2 border-[var(--band)] pb-2">
         <h1 className="text-2xl font-bold">決裁事項</h1>
       </div>
-      {!itemsData ? (
+      {!itemsData || !decisionView.ready ? (
         <p className="mt-4 text-[15px] text-[var(--dim)]">読み込み中…</p>
       ) : !itemsData.imported ? (
         <div className="mt-4">
@@ -1998,6 +2204,7 @@ function DecisionView({
       ) : (
         <DecisionBody
           itemsData={itemsData}
+          decisionView={decisionView}
           urlTab={urlTab}
           tabChoice={tabChoice}
           onTabSelect={handleTabSelect}
@@ -2014,6 +2221,7 @@ function DecisionView({
 
 function DecisionBody({
   itemsData,
+  decisionView,
   urlTab,
   tabChoice,
   onTabSelect,
@@ -2024,6 +2232,7 @@ function DecisionBody({
   limitInfo,
 }: {
   itemsData: ItemsResponse;
+  decisionView: DecisionViewData;
   urlTab?: DecisionTab;
   tabChoice: DecisionTab | null;
   onTabSelect: (t: DecisionTab) => void;
@@ -2033,21 +2242,17 @@ function DecisionBody({
   setSort: (s: SortKey) => void;
   limitInfo: LimitInfo;
 }) {
-  const all = itemsData.items.filter((i) => i.category === "決裁事項");
-  // スワイプは状態が「承認待ち」の項目すべて。中分類では絞り込まない
-  // （トップ画面の「承認待ち」の件数と対象を一致させるため）。
-  const swipeItems = sortItems(
-    all.filter((i) => i.state === "承認待ち"),
-    sort,
+  // 分類と件数は、送信済みの項目を除外した後のデータから計算する
+  // (computeDecisionLists)。スワイプは状態が「承認待ち」の項目すべて。
+  // 中分類では絞り込まない（トップ画面の「承認待ち」の件数と対象を
+  // 一致させるため）。
+  const lists = computeDecisionLists(
+    itemsData.items,
+    decisionView,
+    itemsData.generated_at,
   );
-  const buttonItems = sortItems(
-    all.filter(
-      (i) =>
-        (i.subcategory === "選択" && i.state === "選択待ち") ||
-        i.state === "質問中",
-    ),
-    sort,
-  );
+  const swipeItems = sortItems(lists.swipeItems, sort);
+  const buttonItems = sortItems(lists.buttonItems, sort);
   // ボタン画面の中での状態の絞り込み。対象（選択待ちと質問中）の中で、
   // 選択した状態だけを出す。元データの状態や中分類は書き換えない。
   const filteredButtonItems =
@@ -2056,16 +2261,8 @@ function DecisionBody({
       : buttonFilter === "question"
         ? buttonItems.filter((i) => i.state === "質問中")
         : buttonItems;
-  const pastItems = sortItems(
-    itemsData.items.filter(
-      (i) =>
-        i.kind === "決裁" && (i.state === "決済済み" || i.state === "完了"),
-    ),
-    sort,
-  );
-  const recommended = all
-    .filter((i) => DECISION_OPEN_STATES.includes(i.state) && i.recommendation !== "")
-    .slice(0, 3);
+  const pastItems = sortItems(lists.pastItems, sort);
+  const recommended = lists.recommended;
   // URL でタブが指定されている場合はそれを優先し、件数で切り替えない。
   // 指定が無い場合は従来どおり、画面内の選択→スワイプ対象の有無の順。
   const tab =
@@ -2225,6 +2422,14 @@ const RESPONSIBILITY_OPTIONS = [
   { value: "shared", label: "共同" },
 ] as const;
 
+// 作業一覧の主体の絞り込みで選べる選択肢。外部の項目は一覧の表示
+// 対象から除外しているため、絞り込みでも「外部」は出さない。
+// 項目画面の表示と登録・変更申請の選択肢は RESPONSIBILITY_OPTIONS
+// のまま（外部も含む）。
+const RESPONSIBILITY_FILTER_OPTIONS = RESPONSIBILITY_OPTIONS.filter(
+  (o) => o.value !== "external",
+);
+
 const TASK_NATURE_OPTIONS = [
   { value: "regular", label: "通常" },
   { value: "long_term", label: "長期" },
@@ -2300,7 +2505,8 @@ const BEFORE_DEADLINE_WINDOW_DAYS = 7;
 
 // 通常作業一覧へ出す条件（設計「表示の条件」の通り）。
 // - 状態が進行中または未着手（待ちは保留中の一覧へ出す）
-// - 主体が外部ではない（外部は外部の一覧へ出す）
+// - 主体が外部ではない（外部は表示対象から除外する。WorkList の
+//   baseItems の段階でも除外している）
 // - 性質が長期でも参照でもない（長期・参照はそれぞれの一覧へ出す）
 // - 表示方法が通常で、表示開始日が未設定か今日以前。または表示方法が
 //   期限前で、表示開始日が今日以前（未設定の場合は期限が今日から
@@ -2479,9 +2685,14 @@ function WorkList({
   const allItems = itemsData.items;
   // 絞り込みが有効な間はサーバー側で絞った結果を、そうでない間は
   // 渡された全項目のうち「進行中の作業」の分を使う。
-  const baseItems = filtersActive
-    ? (filteredQuery.data?.items ?? [])
-    : allItems.filter((i) => i.category === "進行中の作業");
+  // 主体が外部の項目は表示対象から除外する。通常一覧と別枠の一覧は
+  // どちらも baseItems から作るため、ここで除外すれば双方に入らない。
+  // 項目データ自体は削除しない（項目画面を直接開いた場合は表示する）。
+  const baseItems = (
+    filtersActive
+      ? (filteredQuery.data?.items ?? [])
+      : allItems.filter((i) => i.category === "進行中の作業")
+  ).filter((i) => effectiveResponsibility(i) !== "external");
   const listLoading = filtersActive && filteredQuery.isPending;
   const today = todayInTokyo();
   const unfinished = baseItems.filter(isUnfinished);
@@ -2498,14 +2709,6 @@ function WorkList({
     items: Item[];
     longTerm?: boolean;
   }[] = [
-    {
-      id: "external",
-      title: "外部のタスク",
-      emptyText: "外部のタスクはありません。",
-      items: unfinished.filter(
-        (i) => effectiveResponsibility(i) === "external",
-      ),
-    },
     {
       id: "long-term",
       title: "長期タスク",
@@ -2586,7 +2789,7 @@ function WorkList({
       <SortSelect value={sort} onChange={setSort} includeCompleted />
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <span className="text-sm font-bold text-[var(--dim)]">絞り込み</span>
-        {filterSelect("主体", respFilter, setRespFilter, RESPONSIBILITY_OPTIONS)}
+        {filterSelect("主体", respFilter, setRespFilter, RESPONSIBILITY_FILTER_OPTIONS)}
         {filterSelect(
           "タスクの性質",
           natureFilter,
@@ -2669,7 +2872,7 @@ function WorkList({
 // 操作を出さない（決裁の操作は従来の決裁画面のまま）。
 
 const WORK_CHANGE_SOURCE = "管理目次画面";
-const WORK_CHANGE_APPLICANT = "泉さん";
+const WORK_CHANGE_APPLICANT = "[個人名のため伏せ字（漢字表記）]さん";
 
 const WORK_CHANGE_STATUSES = [
   "申請中",
@@ -2893,7 +3096,7 @@ function composeClassChangeContent(
   return lines.join("\n");
 }
 
-// 変更申請の処理状態の印。処理状態は泉さんが判断に使う情報なので、
+// 変更申請の処理状態の印。処理状態は[個人名のため伏せ字（漢字表記）]さんが判断に使う情報なので、
 // 状態ごとに色分けして言葉そのままに出す。
 function workChangeStatusColors(status: string): {
   color: string;
@@ -4659,10 +4862,46 @@ export function App() {
     queryFn: () => api.gethome({}),
   });
   const home = homeQuery.data;
-  const categories = menuCategories(home);
   const itemsQuery = useQuery({
     queryKey: ["listitems"],
     queryFn: () => api.listitems({}),
+  });
+  // 決裁の記録。listdecisions (未反映・未取消) から送信済みの登録IDの
+  // 集合を作り、listdecisionhistory (反映済みを含む全記録) を生成の
+  // 追いつき判定に使う。どちらもサーバー側に保存された記録なので、
+  // 再読み込み後も同じ判定になる。
+  const decisionsQuery = useQuery({
+    queryKey: ["listdecisions"],
+    queryFn: () => api.listdecisions({}),
+  });
+  const decisionHistoryQuery = useQuery({
+    queryKey: ["listdecisionhistory"],
+    queryFn: () => api.listdecisionhistory({}),
+  });
+  const decisionView: DecisionViewData = {
+    pendingIds: new Set(
+      (decisionsQuery.data?.decisions ?? []).map((d) => d.registry_id),
+    ),
+    history: decisionHistoryQuery.data?.decisions ?? [],
+    ready: !decisionsQuery.isPending && !decisionHistoryQuery.isPending,
+  };
+  // 決裁事項の大分類の件数は、送信済みで一覧から外れた項目の分を
+  // 生成データの値から引いて調整する (除外と二重に数えない)。
+  const categories = menuCategories(home).map((cat) => {
+    if (
+      (cat.key === "決裁事項" || cat.label === "決裁事項") &&
+      cat.count !== null &&
+      itemsQuery.data?.imported &&
+      decisionView.ready
+    ) {
+      const { hiddenCount } = computeDecisionLists(
+        itemsQuery.data.items,
+        decisionView,
+        itemsQuery.data.generated_at,
+      );
+      return { ...cat, count: Math.max(0, cat.count - hiddenCount) };
+    }
+    return cat;
   });
 
   useEffect(() => {
@@ -4787,7 +5026,11 @@ export function App() {
             </Notice>
           ) : home ? (
             route.view === "home" ? (
-              <HomeView home={home} />
+              <HomeView
+                home={home}
+                itemsData={itemsQuery.data}
+                decisionView={decisionView}
+              />
             ) : route.view === "category" ? (
               <CategoryView
                 home={home}
@@ -4795,6 +5038,7 @@ export function App() {
                 sub={route.sub}
                 query={route.query}
                 itemsData={itemsQuery.data}
+                decisionView={decisionView}
               />
             ) : route.view === "item" ? (
               <ItemView itemsData={itemsQuery.data} id={route.id} home={home} />

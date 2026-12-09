@@ -16,6 +16,7 @@
 //   canceldecision 決裁の記録を取り消し済みにする (行は残す)
 //   listdecisions 未反映の決裁の記録を返す
 //   markreflected 決裁の記録を反映済みにする
+//   listdecisionhistory 決裁の記録をすべて (反映済み・取消済みを含む) 返す読み取り専用の取得。画面が項目データの生成日時と記録日時を比べて表示を判定するために使う
 //   submitworkchange 通常作業の変更申請を登録する (項目データは変えない)
 //   listworkchanges 変更申請の一覧を返す
 //   getworkchange 変更申請1件とその履歴を返す
@@ -213,6 +214,13 @@ const decisionRecordSchema = z.object({
   reason: z.string(),
   choice: z.string(),
   created_at: z.string(),
+});
+
+// listdecisionhistory 用。listdecisions の返却 (未反映・未取消のみ) とは
+// 別に、反映済み・取消済みの記録も reflected / cancelled の印付きで返す。
+const decisionHistoryRecordSchema = decisionRecordSchema.extend({
+  reflected: z.boolean(),
+  cancelled: z.boolean(),
 });
 
 // --- 通常作業の変更申請 (work changes) ---
@@ -448,7 +456,7 @@ function buildRecordUrl(recordPath: string, recordUrl: string): string {
     .split("/")
     .map((seg) => encodeURIComponent(seg))
     .join("/");
-  const encodedVault = encodeURIComponent("メイン保管庫");
+  const encodedVault = encodeURIComponent("[保管庫名のため伏せ字]");
   return `obsidian://open?vault=${encodedVault}&file=${encodedFile}`;
 }
 
@@ -1240,6 +1248,34 @@ export const Actions = {
         .where(eq(schema.decisions.id, args.decision_id));
       ctx.invalidateQueries();
       return { ok: true };
+    },
+  }),
+
+  listdecisionhistory: defineAction({
+    description:
+      "決裁の記録をすべて（反映済み・取消済みを含む）、記録された順に返す読み取り専用の取得。画面側が、反映済みの記録について項目データの生成日時と記録日時を比べて表示の判定をするために使う。決裁取り込みの経路（listdecisions の未反映・未取消のみを返す意味）は変えない。",
+    request: z.object({}),
+    response: z.object({
+      total: z.number(),
+      decisions: z.array(decisionHistoryRecordSchema),
+    }),
+    async handler(ctx) {
+      const db = ctx.db<typeof schema>();
+      const rows = await db
+        .select()
+        .from(schema.decisions)
+        .orderBy(asc(schema.decisions.id));
+      const decisions = rows.map((row) => ({
+        id: row.id,
+        registry_id: row.registryId,
+        op: row.op,
+        reason: row.reason,
+        choice: row.choice,
+        created_at: row.createdAt,
+        reflected: row.reflected === 1,
+        cancelled: row.cancelled === 1,
+      }));
+      return { total: decisions.length, decisions };
     },
   }),
 
